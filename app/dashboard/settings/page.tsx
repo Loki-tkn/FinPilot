@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/select";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { authService } from "@/services/auth.service";
+import { USE_MOCK_API } from "@/services/api";
 import type { AuthSession } from "@/types";
 import { formatCurrency, formatDate, initials } from "@/lib/format";
 import { getAverageMonthly } from "@/lib/finance";
@@ -270,7 +271,9 @@ export default function SettingsPage() {
                   </div>
                   <div className="flex justify-between gap-2">
                     <span className="text-muted-foreground">Lưu trữ</span>
-                    <span className="font-medium text-navy-800">Trình duyệt này</span>
+                    <span className="font-medium text-navy-800">
+                      {USE_MOCK_API ? "Trình duyệt này" : "Máy chủ FinPilot"}
+                    </span>
                   </div>
                 </div>
                 <Button variant="outline" className="w-full" onClick={handleSignOut}>
@@ -402,7 +405,9 @@ export default function SettingsPage() {
               <CardHeader>
                 <CardTitle>Dữ liệu demo</CardTitle>
                 <CardDescription>
-                  Mọi giao dịch, mục tiêu và thay đổi được lưu trong trình duyệt của bạn.
+                  {USE_MOCK_API
+                    ? "Mọi giao dịch, mục tiêu và thay đổi được lưu trong trình duyệt của bạn."
+                    : "Dữ liệu tài chính của bạn được lưu trên máy chủ FinPilot."}
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
@@ -425,8 +430,9 @@ export default function SettingsPage() {
                   </div>
                 </div>
                 <p className="text-xs leading-relaxed text-muted-foreground">
-                  Chưa có backend hay cơ sở dữ liệu thật. Khi kết nối FastAPI, dữ liệu demo này sẽ
-                  được thay bằng dữ liệu tài khoản của bạn.
+                  {USE_MOCK_API
+                    ? "Chưa có backend hay cơ sở dữ liệu thật. Khi kết nối FastAPI, dữ liệu demo này sẽ được thay bằng dữ liệu tài khoản của bạn."
+                    : "Dữ liệu được lưu trong PostgreSQL trên máy chủ FinPilot và tách biệt theo từng tài khoản."}
                 </p>
                 <Button variant="outline" onClick={() => setResetOpen(true)}>
                   Khôi phục dữ liệu demo

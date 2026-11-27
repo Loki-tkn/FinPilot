@@ -25,6 +25,7 @@ import { Progress } from "@/components/ui/progress";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { scannerService } from "@/services/scanner.service";
+import { USE_MOCK_API } from "@/services/api";
 import { saveLastScan, readLastScan } from "@/lib/scanned-product";
 import { formatCurrency } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -293,7 +294,9 @@ export default function ScannerPage() {
 
             <p className="flex items-start gap-2 rounded-xl bg-muted/60 px-3 py-2.5 text-[11px] leading-relaxed text-muted-foreground">
               <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              Bản demo mô phỏng nhận diện sản phẩm bằng dữ liệu mẫu. Chưa gọi AI hay dịch vụ ngoài nào.
+              {USE_MOCK_API
+                ? "Bản demo mô phỏng nhận diện sản phẩm bằng dữ liệu mẫu. Chưa gọi AI hay dịch vụ ngoài nào."
+                : "Ảnh được gửi tới máy chủ FinPilot để Gemini trích xuất thông tin sản phẩm. Quyết định mua được tính riêng bằng công thức tài chính."}
             </p>
           </CardContent>
         </Card>

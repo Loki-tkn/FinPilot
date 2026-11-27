@@ -11,6 +11,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Textarea } from "@/components/ui/textarea";
 import { coachService } from "@/services/coach.service";
+import { USE_MOCK_API } from "@/services/api";
 import { buildOverview } from "@/lib/finance";
 import { formatCurrency, formatPercent, formatTime, initials } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -18,8 +19,10 @@ import { cn } from "@/lib/utils";
 export default function CoachPage() {
   const { snapshot } = useFinance();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [sessionId, setSessionId] = useState("");
   const [input, setInput] = useState("");
   const [typing, setTyping] = useState(false);
+  const startedRef = useRef(false);
   const endRef = useRef<HTMLDivElement>(null);
 
   const overview = useMemo(
@@ -31,10 +34,19 @@ export default function CoachPage() {
   );
 
   useEffect(() => {
-    if (!snapshot) return;
-    setMessages((previous) =>
-      previous.length ? previous : [coachService.initialMessage(snapshot)],
-    );
+    if (!snapshot || startedRef.current) return;
+    startedRef.current = true;
+    // No cleanup cancellation here: React StrictMode remounts effects in dev and
+    // cancelling would discard the first (and only) session response.
+    void coachService
+      .startConversation(snapshot)
+      .then((bundle) => {
+        setSessionId(bundle.sessionId);
+        setMessages(bundle.messages);
+      })
+      .catch((cause) => {
+        toast.error(cause instanceof Error ? cause.message : "Không mở được cuộc trò chuyện.");
+      });
   }, [snapshot]);
 
   useEffect(() => {
@@ -58,17 +70,9 @@ export default function CoachPage() {
     setTyping(true);
 
     try {
-      const reply = await coachService.reply(content, snapshot);
-      setMessages((previous) => [
-        ...previous,
-        {
-          id: `msg-coach-${Date.now()}`,
-          role: "assistant",
-          content: reply.content,
-          createdAt: new Date().toISOString(),
-          suggestions: reply.suggestions,
-        },
-      ]);
+      if (!sessionId) throw new Error("Cuộc trò chuyện chưa sẵn sàng, thử lại sau giây lát.");
+      const message = await coachService.send(sessionId, content, snapshot);
+      setMessages((previous) => [...previous, message]);
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : "Coach đang bận, thử lại sau.");
     } finally {
@@ -87,11 +91,19 @@ export default function CoachPage() {
   const suggestions =
     (!typing && lastMessage?.role === "assistant" ? lastMessage.suggestions : []) ?? [];
 
-  const resetConversation = () => {
-    setMessages([coachService.initialMessage(snapshot)]);
-    setInput("");
-    setTyping(false);
-    toast.success("Đã bắt đầu cuộc trò chuyện mới.");
+  const resetConversation = async () => {
+    setTyping(true);
+    try {
+      const bundle = await coachService.reset(snapshot);
+      setSessionId(bundle.sessionId);
+      setMessages(bundle.messages);
+      setInput("");
+      toast.success("Đã bắt đầu cuộc trò chuyện mới.");
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : "Không tạo được cuộc trò chuyện mới.");
+    } finally {
+      setTyping(false);
+    }
   };
 
   return (
@@ -99,9 +111,13 @@ export default function CoachPage() {
       <PageHeader
         eyebrow="AI Financial Coach"
         title="Trò chuyện với Coach"
-        description="Coach trả lời dựa trên dữ liệu tài chính demo của bạn – không gọi dịch vụ AI bên ngoài."
+        description={
+          USE_MOCK_API
+            ? "Coach trả lời dựa trên dữ liệu tài chính demo của bạn – không gọi dịch vụ AI bên ngoài."
+            : "Coach dùng Gemini kết hợp dữ liệu tài chính của bạn trên máy chủ FinPilot."
+        }
         actions={
-          <Button variant="outline" onClick={resetConversation}>
+          <Button variant="outline" onClick={() => void resetConversation()}>
             <RotateCcw className="h-4 w-4" />
             Cuộc trò chuyện mới
           </Button>
@@ -223,7 +239,9 @@ export default function CoachPage() {
               </Button>
             </div>
             <p className="mt-2 text-center text-[10px] text-muted-foreground">
-              Enter để gửi · Shift + Enter để xuống dòng. Phản hồi được tạo từ kịch bản mẫu.
+              {USE_MOCK_API
+                ? "Enter để gửi · Shift + Enter để xuống dòng. Phản hồi được tạo từ kịch bản mẫu."
+                : "Enter để gửi · Shift + Enter để xuống dòng. Coach không truy cập trực tiếp cơ sở dữ liệu."}
             </p>
           </div>
         </Card>

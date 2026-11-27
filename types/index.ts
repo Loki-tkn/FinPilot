@@ -165,7 +165,7 @@ export interface ScanResult {
   attributes: ScanAttribute[];
 }
 
-export type PurchaseDecision = "BUY" | "WAIT" | "AVOID";
+export type PurchaseDecision = "BUY" | "WAIT" | "AVOID" | "INSUFFICIENT_DATA";
 
 export interface PurchaseReason {
   tone: "positive" | "negative" | "neutral";

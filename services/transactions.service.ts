@@ -1,10 +1,92 @@
-import type { FinanceSnapshot, Transaction, TransactionFilters, TransactionInput } from "@/types";
-import { apiRequest, mockDelay, USE_MOCK_API } from "./api";
-import { commitDb, createId, getDb } from "@/mocks/store";
+import type {
+  FinanceSnapshot,
+  Transaction,
+  TransactionCategory,
+  TransactionFilters,
+  TransactionInput,
+} from "@/types";
+import { apiRequest, apiUpload, mockDelay, USE_MOCK_API } from "./api";
+import type { TransactionPageResponse } from "./api";
+import { commitDb, createId, getDb, getSnapshot } from "@/mocks/store";
 import { filterTransactions } from "@/lib/finance";
+import { todayISO } from "@/lib/format";
+import { CATEGORIES } from "@/mocks/categories";
+
+export interface CsvImportSummary {
+  imported: number;
+  skipped: number;
+  errors: string[];
+  snapshot: FinanceSnapshot;
+}
+
+const VALID_CATEGORIES = new Set<string>(CATEGORIES.map((category) => category.id));
 
 function signedAmount(transaction: Pick<Transaction, "type" | "amount">): number {
   return transaction.type === "income" ? transaction.amount : -transaction.amount;
+}
+
+function parseCsv(text: string): CsvImportSummary {
+  const lines = text.split(/\r?\n/).filter((line) => line.trim().length > 0);
+  if (lines.length < 2) {
+    return { imported: 0, skipped: 0, errors: ["Tệp CSV không có dữ liệu."], snapshot: getSnapshot() };
+  }
+
+  const header = lines[0].split(",").map((cell) => cell.trim().toLowerCase());
+  const column = (name: string) => header.indexOf(name);
+  const titleIndex = column("title");
+  const amountIndex = column("amount");
+  if (titleIndex === -1 || amountIndex === -1) {
+    return {
+      imported: 0,
+      skipped: 0,
+      errors: ["CSV cần cột title và amount."],
+      snapshot: getSnapshot(),
+    };
+  }
+
+  const parsed: TransactionInput[] = [];
+  const errors: string[] = [];
+  let skipped = 0;
+
+  lines.slice(1).forEach((line, index) => {
+    const cells = line.split(",").map((cell) => cell.trim());
+    const title = cells[titleIndex];
+    const rawAmount = cells[amountIndex] ?? "";
+    const amount = Number(rawAmount.replace(/[^\d]/g, ""));
+    const typeRaw = (cells[column("type")] ?? "expense").toLowerCase();
+    const type = typeRaw === "income" || typeRaw === "thu" ? "income" : "expense";
+    const categoryRaw = (cells[column("category")] ?? "other").toLowerCase();
+
+    if (!title || !amount || rawAmount.includes("-")) {
+      skipped += 1;
+      if (errors.length < 20) errors.push(`Dòng ${index + 2}: dữ liệu không hợp lệ.`);
+      return;
+    }
+
+    parsed.push({
+      title,
+      amount,
+      type,
+      category: (VALID_CATEGORIES.has(categoryRaw) ? categoryRaw : "other") as TransactionCategory,
+      date: cells[column("date")] || todayISO(),
+      merchant: cells[column("merchant")] || undefined,
+      note: cells[column("note")] || undefined,
+    });
+  });
+
+  if (!parsed.length) {
+    return { imported: 0, skipped, errors, snapshot: getSnapshot() };
+  }
+
+  const snapshot = commitDb((db) => {
+    parsed.forEach((input) => {
+      const transaction: Transaction = { ...input, id: createId("txn") };
+      db.transactions.unshift(transaction);
+      db.balance += signedAmount(transaction);
+    });
+  });
+
+  return { imported: parsed.length, skipped, errors, snapshot };
 }
 
 export const transactionsService = {
@@ -14,7 +96,10 @@ export const transactionsService = {
     Object.entries(filters).forEach(([key, value]) => {
       if (value && value !== "all") params.set(key, String(value));
     });
-    return apiRequest<Transaction[]>(`/transactions?${params.toString()}`);
+    const page = await apiRequest<TransactionPageResponse<Transaction>>(
+      `/transactions?${params.toString()}`,
+    );
+    return page.items;
   },
 
   async create(input: TransactionInput): Promise<FinanceSnapshot> {
@@ -59,7 +144,9 @@ export const transactionsService = {
 
   async remove(id: string): Promise<FinanceSnapshot> {
     if (!USE_MOCK_API) {
-      return apiRequest<FinanceSnapshot>(`/transactions/${id}`, { method: "DELETE" });
+      return apiRequest<FinanceSnapshot>(`/transactions/${id}?confirm=true`, {
+        method: "DELETE",
+      });
     }
 
     return mockDelay(
@@ -71,5 +158,16 @@ export const transactionsService = {
       }),
       280,
     );
+  },
+
+  async importCsv(file: File): Promise<CsvImportSummary> {
+    if (!USE_MOCK_API) {
+      const form = new FormData();
+      form.append("file", file);
+      return apiUpload<CsvImportSummary>("/transactions/import", form);
+    }
+
+    const text = await file.text();
+    return mockDelay(parseCsv(text), 400);
   },
 };

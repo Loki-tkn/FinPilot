@@ -1,6 +1,6 @@
 import type { Product, ScanResult } from "@/types";
 import { PRODUCT_CATALOG, SCAN_KEYWORDS } from "@/mocks/products";
-import { mockDelay } from "./api";
+import { apiUpload, mockDelay, USE_MOCK_API } from "./api";
 
 export interface ScanInput {
   file?: File | null;
@@ -35,12 +35,20 @@ function buildCustomProduct(name: string, price?: number): Product {
 }
 
 /**
- * Simulates on-device product recognition. No external AI call is made: the
- * result is derived deterministically from the provided name/file metadata so
- * the flow can be swapped for a real vision API later.
+ * Mock mode simulates recognition locally. API mode uploads the image to the
+ * FastAPI vision endpoint, where Gemini (or the server-side heuristic) extracts
+ * the product. The purchase decision is always made separately.
  */
 export const scannerService = {
   async scan({ file, name, price }: ScanInput): Promise<ScanResult> {
+    if (!USE_MOCK_API) {
+      const form = new FormData();
+      if (file) form.append("file", file);
+      if (name) form.append("name", name);
+      if (price && price > 0) form.append("price", String(price));
+      return apiUpload<ScanResult>("/scanner/scan", form);
+    }
+
     const text = `${name ?? ""} ${file?.name ?? ""}`.trim();
     const matched = findByKeywords(text);
 

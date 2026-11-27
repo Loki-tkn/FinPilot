@@ -16,9 +16,10 @@ import {
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
-import type { ProductCategory, Product, TransactionCategory } from "@/types";
+import type { Product, PurchaseAssessment } from "@/types";
 import { useFinance } from "@/components/providers/finance-provider";
 import { PageHeader } from "@/components/shared/page-header";
+import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -37,18 +38,8 @@ import { purchaseService } from "@/services/purchase.service";
 import { decisionStyle } from "@/lib/purchase-engine";
 import { readLastScan } from "@/lib/scanned-product";
 import { goalProgress } from "@/lib/finance";
-import { formatCurrency, formatPercent, todayISO } from "@/lib/format";
+import { formatCurrency, formatPercent } from "@/lib/format";
 import { GOAL_COLOR_STYLES } from "@/lib/goal-options";
-
-const CATEGORY_TO_TRANSACTION: Record<ProductCategory, TransactionCategory> = {
-  electronics: "shopping",
-  audio: "shopping",
-  home: "housing",
-  fashion: "shopping",
-  fitness: "health",
-  education: "education",
-  other: "other",
-};
 
 const REASON_ICONS = {
   positive: { icon: CheckCircle2, className: "text-emerald-600" },
@@ -57,12 +48,18 @@ const REASON_ICONS = {
 } as const;
 
 export default function PurchasePage() {
-  const { snapshot, addTransaction } = useFinance();
+  const { snapshot, refresh } = useFinance();
   const catalog = purchaseService.getCatalog();
   const [scannedProduct, setScannedProduct] = useState<Product | null>(null);
   const [productId, setProductId] = useState(catalog[0]?.id ?? "");
   const [price, setPrice] = useState(String(catalog[0]?.price ?? 0));
   const [recording, setRecording] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [assessment, setAssessment] = useState<PurchaseAssessment | null>(null);
+  const [analysisId, setAnalysisId] = useState("");
+  const [assessing, setAssessing] = useState(true);
+  const [assessmentError, setAssessmentError] = useState<string | null>(null);
+  const [retryToken, setRetryToken] = useState(0);
 
   useEffect(() => {
     const scan = readLastScan();
@@ -80,17 +77,77 @@ export default function PurchasePage() {
   }, [catalog, scannedProduct]);
 
   const product = products.find((item) => item.id === productId) ?? products[0];
-  const numericPrice = Number(price.replace(/[^\d]/g, "")) || product.price;
+  const numericPrice = product ? Number(price.replace(/[^\d]/g, "")) || product.price : 0;
 
-  const assessment = useMemo(
-    () => (snapshot ? purchaseService.assess(product, numericPrice, snapshot) : null),
-    [snapshot, product, numericPrice],
-  );
+  useEffect(() => {
+    if (!snapshot || !product || numericPrice <= 0) return;
+    let cancelled = false;
+    setAssessing(true);
+    setAssessmentError(null);
 
-  if (!snapshot || !assessment) return null;
+    const timer = window.setTimeout(() => {
+      purchaseService
+        .assess(product, numericPrice, snapshot)
+        .then((result) => {
+          if (cancelled) return;
+          setAssessment(result.assessment);
+          setAnalysisId(result.analysisId);
+        })
+        .catch((cause) => {
+          if (cancelled) return;
+          setAssessmentError(
+            cause instanceof Error ? cause.message : "Không đánh giá được sản phẩm.",
+          );
+        })
+        .finally(() => {
+          if (!cancelled) setAssessing(false);
+        });
+    }, 250);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [snapshot, product, numericPrice, retryToken]);
+
+  if (!snapshot) return null;
+
+  if (!product) return null;
+
+  if (!assessment) {
+    return (
+      <div className="space-y-6">
+        <PageHeader
+          eyebrow="AI Purchase Coach"
+          title="Có nên mua món này?"
+          description="FinPilot đang chuẩn bị phân tích khả năng chi trả của bạn."
+        />
+        <Card>
+          <CardContent className="flex flex-col items-center justify-center gap-3 py-16 text-center">
+            {assessing ? (
+              <>
+                <Loader2 className="h-6 w-6 animate-spin text-brand-600" />
+                <p className="text-sm text-muted-foreground">Đang đánh giá sản phẩm…</p>
+              </>
+            ) : (
+              <>
+                <CircleAlert className="h-6 w-6 text-rose-500" />
+                <p className="text-sm text-muted-foreground">
+                  {assessmentError ?? "Không đánh giá được sản phẩm."}
+                </p>
+                <Button variant="outline" onClick={() => setRetryToken((value) => value + 1)}>
+                  Thử lại
+                </Button>
+              </>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
 
   const style = decisionStyle(assessment.decision);
-  const canRecord = numericPrice <= snapshot.balance;
+  const canRecord = numericPrice <= snapshot.balance && !assessing;
 
   const handleSelect = (id: string) => {
     const next = products.find((item) => item.id === id);
@@ -100,18 +157,13 @@ export default function PurchasePage() {
   };
 
   const handleRecord = async () => {
+    if (!assessment) return;
     setRecording(true);
     try {
-      await addTransaction({
-        title: `Mua ${product.name}`,
-        amount: numericPrice,
-        type: "expense",
-        category: CATEGORY_TO_TRANSACTION[product.category],
-        date: todayISO(),
-        note: "Ghi nhận từ Purchase Coach",
-        merchant: product.brand,
-      });
+      await purchaseService.record(analysisId, product, numericPrice);
+      await refresh();
       toast.success("Đã ghi nhận giao dịch và cập nhật số dư.");
+      setConfirmOpen(false);
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : "Không ghi nhận được giao dịch.");
     } finally {
@@ -279,7 +331,9 @@ export default function PurchasePage() {
                       ? "bg-emerald-500"
                       : assessment.decision === "WAIT"
                         ? "bg-amber-500"
-                        : "bg-rose-500"
+                        : assessment.decision === "INSUFFICIENT_DATA"
+                          ? "bg-slate-400"
+                          : "bg-rose-500"
                   }
                 />
               </div>
@@ -321,7 +375,7 @@ export default function PurchasePage() {
               <div className="flex flex-col gap-2 border-t border-border/60 pt-4 sm:flex-row">
                 <Button
                   className="flex-1"
-                  onClick={() => void handleRecord()}
+                  onClick={() => setConfirmOpen(true)}
                   disabled={recording || !canRecord}
                 >
                   {recording ? (
@@ -338,13 +392,19 @@ export default function PurchasePage() {
                   </Link>
                 </Button>
               </div>
-              {assessment.decision !== "BUY" && (
+              {assessment.decision === "INSUFFICIENT_DATA" ? (
+                <p className="flex items-start gap-2 rounded-lg bg-slate-100 px-3 py-2 text-[11px] leading-relaxed text-slate-700">
+                  <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  Hãy thêm giao dịch hoặc cập nhật thu nhập trong Cài đặt để FinPilot đưa ra kết luận
+                  BUY / WAIT / AVOID.
+                </p>
+              ) : assessment.decision !== "BUY" ? (
                 <p className="flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-800">
                   <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                   Nếu vẫn quyết định mua, hãy chờ thêm khoảng {assessment.waitMonths} tháng hoặc bù lại
                   quỹ an toàn trong 2–3 tháng tiếp theo.
                 </p>
-              )}
+              ) : null}
             </CardContent>
           </Card>
 
@@ -444,6 +504,18 @@ export default function PurchasePage() {
           </Card>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        title="Ghi nhận giao dịch mua?"
+        description={`Giao dịch ${formatCurrency(
+          numericPrice,
+        )} cho ${product.name} sẽ được thêm vào sổ giao dịch và số dư khả dụng sẽ giảm tương ứng.`}
+        confirmLabel="Ghi nhận đã mua"
+        loading={recording}
+        onConfirm={() => void handleRecord()}
+      />
     </div>
   );
 }

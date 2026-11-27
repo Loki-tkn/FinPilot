@@ -1,7 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { ArrowDownLeft, ArrowUpRight, Plus, ReceiptText, Wallet } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  Loader2,
+  Plus,
+  ReceiptText,
+  Upload,
+  Wallet,
+} from "lucide-react";
 import { toast } from "sonner";
 import type { Transaction, TransactionFilters } from "@/types";
 import { useFinance } from "@/components/providers/finance-provider";
@@ -15,6 +23,7 @@ import { TransactionFormDialog } from "@/components/transactions/transaction-for
 import { TransactionTable } from "@/components/transactions/transaction-table";
 import { availableMonths, filterTransactions, sumByType } from "@/lib/finance";
 import { formatCurrency } from "@/lib/format";
+import { transactionsService } from "@/services/transactions.service";
 
 const DEFAULT_FILTERS: TransactionFilters = {
   search: "",
@@ -27,13 +36,15 @@ const DEFAULT_FILTERS: TransactionFilters = {
 const PAGE_SIZE = 12;
 
 export default function TransactionsPage() {
-  const { snapshot, deleteTransaction } = useFinance();
+  const { snapshot, deleteTransaction, refresh } = useFinance();
   const [filters, setFilters] = useState<TransactionFilters>(DEFAULT_FILTERS);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Transaction | null>(null);
   const [deleting, setDeleting] = useState<Transaction | null>(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const importRef = useRef<HTMLInputElement>(null);
 
   const months = useMemo(
     () => (snapshot ? availableMonths(snapshot.transactions) : []),
@@ -63,6 +74,24 @@ export default function TransactionsPage() {
 
   if (!snapshot) return null;
 
+  const handleImport = async (file: File | undefined) => {
+    if (!file) return;
+    setImporting(true);
+    try {
+      const result = await transactionsService.importCsv(file);
+      await refresh();
+      toast.success(
+        `Đã nhập ${result.imported} giao dịch${result.skipped ? `, bỏ qua ${result.skipped} dòng lỗi` : ""}.`,
+      );
+      if (result.errors.length > 0) toast.message(result.errors[0]);
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : "Không nhập được tệp CSV.");
+    } finally {
+      setImporting(false);
+      if (importRef.current) importRef.current.value = "";
+    }
+  };
+
   const handleDeleted = async () => {
     if (!deleting) return;
     setDeleteLoading(true);
@@ -84,15 +113,36 @@ export default function TransactionsPage() {
         title="Giao dịch"
         description="Theo dõi mọi khoản thu chi, lọc theo danh mục hoặc tháng và cập nhật giao dịch chỉ trong vài giây."
         actions={
-          <Button
-            onClick={() => {
-              setEditing(null);
-              setFormOpen(true);
-            }}
-          >
-            <Plus className="h-4 w-4" />
-            Thêm giao dịch
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <input
+              ref={importRef}
+              type="file"
+              accept=".csv,text/csv"
+              className="hidden"
+              onChange={(event) => void handleImport(event.target.files?.[0])}
+            />
+            <Button
+              variant="outline"
+              onClick={() => importRef.current?.click()}
+              disabled={importing}
+            >
+              {importing ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Upload className="h-4 w-4" />
+              )}
+              Nhập CSV
+            </Button>
+            <Button
+              onClick={() => {
+                setEditing(null);
+                setFormOpen(true);
+              }}
+            >
+              <Plus className="h-4 w-4" />
+              Thêm giao dịch
+            </Button>
+          </div>
         }
       />
 

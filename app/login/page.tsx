@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authService, DEMO_CREDENTIALS } from "@/services/auth.service";
+import { USE_MOCK_API } from "@/services/api";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -161,8 +162,9 @@ export default function LoginPage() {
         </p>
 
         <p className="mt-6 text-center text-[11px] leading-relaxed text-muted-foreground/80">
-          Đây là giao diện demo. Mật khẩu không được kiểm tra với máy chủ nào và phiên đăng nhập chỉ
-          lưu trên trình duyệt của bạn.
+          {USE_MOCK_API
+            ? "Đây là giao diện demo. Mật khẩu không được kiểm tra với máy chủ nào và phiên đăng nhập chỉ lưu trên trình duyệt của bạn."
+            : "Phiên đăng nhập được bảo vệ bằng JWT. Mật khẩu được mã hoá một chiều trên máy chủ FinPilot."}
         </p>
       </div>
     </AuthLayout>

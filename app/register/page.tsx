@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/select";
 import { authService } from "@/services/auth.service";
 import { profileService } from "@/services/profile.service";
+import { USE_MOCK_API } from "@/services/api";
 
 const INCOME_OPTIONS = [
   { value: "15000000", label: "15.000.000 ₫ / tháng" },
@@ -188,8 +189,9 @@ export default function RegisterPage() {
               onChange={(event) => setAgreed(event.target.checked)}
               className="mt-0.5 h-4 w-4 rounded border-border text-brand-600 focus:ring-brand-500"
             />
-            Tôi hiểu đây là bản demo frontend, dữ liệu chỉ lưu trên trình duyệt và không phải lời
-            khuyên đầu tư.
+            {USE_MOCK_API
+              ? "Tôi hiểu đây là bản demo, dữ liệu chỉ lưu trên trình duyệt và không phải lời khuyên đầu tư."
+              : "Tôi đồng ý lưu dữ liệu tài chính của mình trên máy chủ FinPilot và hiểu đây không phải lời khuyên đầu tư."}
           </label>
 
           {error && (

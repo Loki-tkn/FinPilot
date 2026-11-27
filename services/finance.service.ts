@@ -10,6 +10,7 @@ export const financeService = {
 
   async resetDemoData(): Promise<FinanceSnapshot> {
     if (USE_MOCK_API) return mockDelay(resetMockDb(), 320);
-    return apiRequest<FinanceSnapshot>("/finance/reset", { method: "POST" });
+    // Server-side reset is destructive and requires explicit confirmation.
+    return apiRequest<FinanceSnapshot>("/finance/reset?confirm=true", { method: "POST" });
   },
 };

@@ -1,8 +1,21 @@
 import type { AuthSession } from "@/types";
 import { DEMO_CREDENTIALS, SEED_PROFILE } from "@/mocks/profile";
-import { mockDelay } from "./api";
+import {
+  apiRequest,
+  clearAccessToken,
+  mockDelay,
+  setAccessToken,
+  USE_MOCK_API,
+} from "./api";
 
 const SESSION_KEY = "finpilot.session.v1";
+
+interface AuthResponse {
+  accessToken: string;
+  tokenType: string;
+  expiresIn: number;
+  session: AuthSession;
+}
 
 function isBrowser(): boolean {
   return typeof window !== "undefined" && typeof window.localStorage !== "undefined";
@@ -18,10 +31,28 @@ function nameFromEmail(email: string): string {
     .join(" ");
 }
 
+function persistSession(session: AuthSession): void {
+  if (isBrowser()) window.localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+}
+
+function validate(email: string, password: string): void {
+  if (!email.includes("@")) throw new Error("Email không hợp lệ.");
+  if (password.length < 6) throw new Error("Mật khẩu cần ít nhất 6 ký tự.");
+}
+
 export const authService = {
   async signIn(email: string, password: string): Promise<AuthSession> {
-    if (!email.includes("@")) throw new Error("Email không hợp lệ.");
-    if (password.length < 6) throw new Error("Mật khẩu cần ít nhất 6 ký tự.");
+    validate(email, password);
+
+    if (!USE_MOCK_API) {
+      const response = await apiRequest<AuthResponse>("/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ email: email.trim(), password }),
+      });
+      setAccessToken(response.accessToken);
+      persistSession(response.session);
+      return response.session;
+    }
 
     const isDemo =
       email.trim().toLowerCase() === DEMO_CREDENTIALS.email &&
@@ -34,14 +65,23 @@ export const authService = {
       isDemo,
     };
 
-    if (isBrowser()) window.localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+    persistSession(session);
     return mockDelay(session, 500);
   },
 
   async signUp(name: string, email: string, password: string): Promise<AuthSession> {
     if (name.trim().length < 2) throw new Error("Vui lòng nhập họ tên.");
-    if (!email.includes("@")) throw new Error("Email không hợp lệ.");
-    if (password.length < 6) throw new Error("Mật khẩu cần ít nhất 6 ký tự.");
+    validate(email, password);
+
+    if (!USE_MOCK_API) {
+      const response = await apiRequest<AuthResponse>("/auth/register", {
+        method: "POST",
+        body: JSON.stringify({ name: name.trim(), email: email.trim(), password }),
+      });
+      setAccessToken(response.accessToken);
+      persistSession(response.session);
+      return response.session;
+    }
 
     const session: AuthSession = {
       email: email.trim(),
@@ -50,7 +90,7 @@ export const authService = {
       isDemo: false,
     };
 
-    if (isBrowser()) window.localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+    persistSession(session);
     return mockDelay(session, 650);
   },
 
@@ -65,7 +105,10 @@ export const authService = {
   },
 
   signOut(): void {
-    if (isBrowser()) window.localStorage.removeItem(SESSION_KEY);
+    if (isBrowser()) {
+      window.localStorage.removeItem(SESSION_KEY);
+      clearAccessToken();
+    }
   },
 };
 

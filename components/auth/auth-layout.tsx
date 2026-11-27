@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { ArrowLeft, Layers, ShieldCheck, Sparkles, TrendingUp } from "lucide-react";
 import { Logo } from "@/components/shared/logo";
+import { USE_MOCK_API } from "@/services/api";
 
 const BULLETS = [
   { icon: TrendingUp, text: "Theo dõi dòng tiền bằng VND, rõ từng đồng" },
@@ -61,8 +62,9 @@ export function AuthLayout({ children, asideTitle, asideDescription }: AuthLayou
             <div>
               <p className="text-sm font-medium text-white">Dữ liệu mẫu người Việt</p>
               <p className="mt-1 text-xs leading-relaxed text-white/45">
-                Lương, hóa đơn, Grab, Shopee, mục tiêu du lịch… tất cả bằng VND và lưu trên trình
-                duyệt của bạn.
+                {USE_MOCK_API
+                  ? "Lương, hóa đơn, Grab, Shopee, mục tiêu du lịch… tất cả bằng VND và lưu trên trình duyệt của bạn."
+                  : "Lương, hóa đơn, Grab, Shopee, mục tiêu du lịch… tất cả bằng VND và được bảo vệ trong tài khoản FinPilot của bạn."}
               </p>
             </div>
           </div>
@@ -86,7 +88,9 @@ export function AuthLayout({ children, asideTitle, asideDescription }: AuthLayou
         </div>
 
         <footer className="px-6 pb-7 text-center text-[11px] text-muted-foreground">
-          Bản demo frontend · Không kết nối ngân hàng hay AI bên ngoài
+          {USE_MOCK_API
+            ? "Bản demo frontend · Không kết nối ngân hàng hay AI bên ngoài"
+            : "FinPilot · JWT, PostgreSQL và Gemini chạy phía máy chủ"}
         </footer>
       </main>
     </div>

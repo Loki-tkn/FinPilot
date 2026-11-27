@@ -1,0 +1,112 @@
+"""Environment-driven application settings.
+
+Values are read once at import time. Tests override ``DATABASE_URL`` and
+``SEED_ON_STARTUP`` before importing the app.
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
+
+
+def _load_env_file() -> None:
+    """Load ``backend/.env`` without overriding real environment variables."""
+    path = Path(__file__).resolve().parents[2] / ".env"
+    if not path.exists():
+        return
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+_load_env_file()
+
+
+def _bool(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _int(name: str, default: int) -> int:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    return int(raw)
+
+
+def _str(name: str, default: str) -> str:
+    raw = os.getenv(name)
+    return raw if raw is not None else default
+
+
+@dataclass(frozen=True)
+class Settings:
+    app_name: str
+    environment: str
+    api_prefix: str
+    database_url: str
+    jwt_secret: str
+    jwt_algorithm: str
+    access_token_minutes: int
+    cors_origins: tuple[str, ...]
+    seed_on_startup: bool
+    demo_email: str
+    demo_password: str
+    gemini_api_key: str
+    gemini_model: str
+    gemini_timeout_seconds: int
+    ai_max_history_messages: int
+    ai_max_output_tokens: int
+    ai_rate_limit_per_hour: int
+    coach_max_message_chars: int
+    max_upload_bytes: int
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment.lower() in {"production", "prod"}
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    origins = tuple(
+        origin.strip()
+        for origin in _str(
+            "CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000"
+        ).split(",")
+        if origin.strip()
+    )
+    return Settings(
+        app_name="FinPilot API",
+        environment=_str("APP_ENV", "development"),
+        api_prefix=_str("API_PREFIX", "/api"),
+        database_url=_str(
+            "DATABASE_URL",
+            "postgresql+psycopg://postgres:postgres@localhost:5432/finpilot",
+        ),
+        jwt_secret=_str("JWT_SECRET", "finpilot-local-dev-secret-change-me"),
+        jwt_algorithm=_str("JWT_ALGORITHM", "HS256"),
+        access_token_minutes=_int("ACCESS_TOKEN_MINUTES", 60 * 24 * 7),
+        cors_origins=origins or ("http://localhost:3000",),
+        seed_on_startup=_bool("SEED_ON_STARTUP", True),
+        demo_email=_str("DEMO_EMAIL", "demo@finpilot.vn").lower(),
+        demo_password=_str("DEMO_PASSWORD", "finpilot2026"),
+        gemini_api_key=_str("GEMINI_API_KEY", "").strip(),
+        gemini_model=_str("GEMINI_MODEL", "gemini-2.5-flash"),
+        gemini_timeout_seconds=_int("GEMINI_TIMEOUT_SECONDS", 30),
+        ai_max_history_messages=_int("AI_MAX_HISTORY_MESSAGES", 16),
+        ai_max_output_tokens=_int("AI_MAX_OUTPUT_TOKENS", 900),
+        ai_rate_limit_per_hour=_int("AI_RATE_LIMIT_PER_HOUR", 40),
+        coach_max_message_chars=_int("COACH_MAX_MESSAGE_CHARS", 2000),
+        max_upload_bytes=_int("MAX_UPLOAD_BYTES", 8 * 1024 * 1024),
+    )
+
+
+settings = get_settings()

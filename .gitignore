@@ -2,7 +2,16 @@ node_modules
 .next
 out
 build
+.env
 .env*.local
 .DS_Store
 *.tsbuildinfo
 next-env.d.ts
+
+# Python backend
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+backend/*.db
+backend/.env

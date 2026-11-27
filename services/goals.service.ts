@@ -40,7 +40,7 @@ export const goalsService = {
 
   async remove(id: string): Promise<FinanceSnapshot> {
     if (!USE_MOCK_API) {
-      return apiRequest<FinanceSnapshot>(`/goals/${id}`, { method: "DELETE" });
+      return apiRequest<FinanceSnapshot>(`/goals/${id}?confirm=true`, { method: "DELETE" });
     }
 
     return mockDelay(
@@ -65,6 +65,8 @@ export const goalsService = {
         const goal = db.goals.find((item) => item.id === id);
         if (!goal) throw new Error("Không tìm thấy mục tiêu.");
         if (amount > db.balance) throw new Error("Số dư không đủ để thực hiện giao dịch này.");
+        const remaining = Math.max(0, goal.targetAmount - goal.savedAmount);
+        if (amount > remaining) throw new Error("Số tiền góp vượt quá phần còn thiếu.");
         goal.savedAmount = Math.min(goal.targetAmount, goal.savedAmount + amount);
         db.balance -= amount;
       }),

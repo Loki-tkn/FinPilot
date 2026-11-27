@@ -9,15 +9,25 @@ import {
   monthKeysBack,
 } from "@/lib/finance";
 import { formatCurrency, formatPercent, monthsUntil } from "@/lib/format";
-import { mockDelay } from "./api";
+import { apiRequest, mockDelay, USE_MOCK_API } from "./api";
+
+export interface CoachSessionBundle {
+  sessionId: string;
+  messages: ChatMessage[];
+}
+
+interface ServerSession {
+  id: string;
+  messages: ChatMessage[];
+}
 
 function fillTemplate(template: string, values: Record<string, string>): string {
   return template.replace(/\{(\w+)\}/g, (match, key: string) => values[key] ?? match);
 }
 
 /**
- * Short Latin keywords ("hi", "mua", "budget") must match whole words, otherwise
- * "hi" would match inside "chi tiêu". Vietnamese keywords are matched as substrings.
+ * Short Latin keywords (“hi”, “mua”, “budget”) must match whole words, otherwise
+ * “hi” would match inside “chi tiêu”. Vietnamese keywords are matched as substrings.
  */
 function matchesKeyword(message: string, keyword: string): boolean {
   if (/^[a-z0-9 ]+$/.test(keyword)) {
@@ -121,29 +131,67 @@ export function buildCoachReply(message: string, snapshot: FinanceSnapshot): Coa
   };
 }
 
+export function initialCoachMessage(snapshot: FinanceSnapshot): ChatMessage {
+  const overview = buildOverview(
+    snapshot.profile,
+    snapshot.balance,
+    snapshot.transactions,
+    snapshot.goals,
+  );
+  return {
+    id: createId("msg"),
+    role: "assistant",
+    createdAt: new Date().toISOString(),
+    content: `Chào ${snapshot.profile.name} 👋 Mình là FinPilot Coach. Mình đã đọc dữ liệu tài chính của bạn.\n\nTháng này bạn đã tiết kiệm ${formatCurrency(
+      overview.monthlyNet,
+    )} (${formatPercent(overview.savingsRate)}), và còn khoảng ${formatCurrency(
+      overview.safeToSpend,
+    )} có thể chi tiêu an toàn.\n\nBạn muốn mình phân tích điều gì trước?`,
+    suggestions: COACH_STARTERS.slice(0, 3),
+  };
+}
+
 export const coachService = {
-  async reply(message: string, snapshot: FinanceSnapshot): Promise<CoachReply> {
-    return mockDelay(buildCoachReply(message, snapshot), 850);
+  async startConversation(snapshot: FinanceSnapshot): Promise<CoachSessionBundle> {
+    if (USE_MOCK_API) {
+      return mockDelay(
+        { sessionId: "local", messages: [initialCoachMessage(snapshot)] },
+        180,
+      );
+    }
+
+    const session = await apiRequest<ServerSession>("/coach/sessions", { method: "POST" });
+    return { sessionId: session.id, messages: session.messages };
   },
 
-  initialMessage(snapshot: FinanceSnapshot): ChatMessage {
-    const overview = buildOverview(
-      snapshot.profile,
-      snapshot.balance,
-      snapshot.transactions,
-      snapshot.goals,
+  async send(
+    sessionId: string,
+    content: string,
+    snapshot: FinanceSnapshot,
+  ): Promise<ChatMessage> {
+    if (USE_MOCK_API) {
+      const reply = buildCoachReply(content, snapshot);
+      return mockDelay(
+        {
+          id: createId("msg"),
+          role: "assistant",
+          content: reply.content,
+          createdAt: new Date().toISOString(),
+          suggestions: reply.suggestions,
+        },
+        850,
+      );
+    }
+
+    const response = await apiRequest<{ message: ChatMessage }>(
+      `/coach/sessions/${sessionId}/messages`,
+      { method: "POST", body: JSON.stringify({ content }) },
     );
-    return {
-      id: createId("msg"),
-      role: "assistant",
-      createdAt: new Date().toISOString(),
-      content: `Chào ${snapshot.profile.name} 👋 Mình là FinPilot Coach. Mình đã đọc dữ liệu tài chính của bạn.\n\nTháng này bạn đã tiết kiệm ${formatCurrency(
-        overview.monthlyNet,
-      )} (${formatPercent(overview.savingsRate)}), và còn khoảng ${formatCurrency(
-        overview.safeToSpend,
-      )} có thể chi tiêu an toàn.\n\nBạn muốn mình phân tích điều gì trước?`,
-      suggestions: COACH_STARTERS.slice(0, 3),
-    };
+    return response.message;
+  },
+
+  async reset(snapshot: FinanceSnapshot): Promise<CoachSessionBundle> {
+    return this.startConversation(snapshot);
   },
 
   starters: COACH_STARTERS,

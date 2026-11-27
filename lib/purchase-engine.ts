@@ -235,6 +235,14 @@ export function decisionStyle(decision: PurchaseDecision): {
         textClass: "text-amber-700",
         description: "Nên trì hoãn thêm",
       };
+    case "INSUFFICIENT_DATA":
+      return {
+        label: "—",
+        badgeClass: "bg-slate-500 text-white",
+        ringClass: "ring-slate-200 bg-slate-50",
+        textClass: "text-slate-600",
+        description: "Cần thêm dữ liệu",
+      };
     default:
       return {
         label: "AVOID",
