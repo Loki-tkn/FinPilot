@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { PiggyBank, Plus, Target, TrendingUp, Wallet } from "lucide-react";
 import { toast } from "sonner";
 import type { Goal } from "@/types";
@@ -23,6 +23,13 @@ export default function GoalsPage() {
   const [contributing, setContributing] = useState<Goal | null>(null);
   const [deleting, setDeleting] = useState<Goal | null>(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
+  const [highlightId, setHighlightId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const hl = new URLSearchParams(window.location.search).get("highlight");
+    if (hl) setHighlightId(hl);
+  }, []);
 
   const goals = useMemo(
     () => (snapshot ? sortGoalsByDeadline(snapshot.goals) : []),
@@ -151,36 +158,45 @@ export default function GoalsPage() {
       {goals.length > 0 ? (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {goals.map((goal) => (
-            <GoalCard
+              <div
               key={goal.id}
-              goal={goal}
-              onEdit={(item) => {
-                setEditing(item);
-                setFormOpen(true);
-              }}
-              onContribute={(item) => setContributing(item)}
-              onDelete={(item) => setDeleting(item)}
-            />
-          ))}
-        </div>
-      ) : (
-        <EmptyState
-          icon={Target}
-          title="Chưa có mục tiêu nào"
-          description="Tạo mục tiêu đầu tiên để FinPilot giúp bạn tính toán mức góp và nhắc tiến độ."
-          action={
-            <Button
-              onClick={() => {
-                setEditing(null);
-                setFormOpen(true);
-              }}
+              className = {
+              highlightId === goal.id
+              ? "rounded-2xl ring-2 ring-brand-500 ring-offset-2"
+              : undefined
+              }
             >
-              <Plus className="h-4 w-4" />
-              Tạo mục tiêu
-            </Button>
-          }
-        />
-      )}
+          <GoalCard
+            goal={goal}
+            onEdit={(item) => {
+              setEditing(item);
+              setFormOpen(true);
+            }}
+            onContribute={(item) => setContributing(item)}
+            onDelete={(item) => setDeleting(item)}
+          />
+        </div>
+      ))}
+    </div>
+  ) : (
+    <EmptyState
+      icon={Target}
+      title="Chưa có mục tiêu nào"
+      description="Tạo mục tiêu đầu tiên để FinPilot giúp bạn tính toán mức góp và nhắc tiến độ."
+      action={
+        <Button
+          onClick={() => {
+            setEditing(null);
+            setFormOpen(true);
+          }}
+        >
+          <Plus className="h-4 w-4" />
+          Tạo mục tiêu
+        </Button>
+      }
+    />
+  )
+}
 
       <GoalFormDialog open={formOpen} onOpenChange={setFormOpen} goal={editing} />
       <ContributeDialog
@@ -204,6 +220,6 @@ export default function GoalsPage() {
         loading={deleteLoading}
         onConfirm={() => void handleDelete()}
       />
-    </div>
+    </div >
   );
 }

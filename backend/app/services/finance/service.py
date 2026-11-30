@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.core.errors import AppError
 from app.db.seed import reset_user_data
 from app.models import Category, FinancialProfile, Goal, Transaction, User
+from app.schemas.evidence import FinanceInsightsOut
 from app.schemas.finance import (
     CategorySpending,
     CsvImportResult,
@@ -99,6 +100,20 @@ def get_summary(db: Session, user: User, month: str | None = None) -> SpendingSu
         ],
         cashflow=get_cashflow_series(transactions, 6),
     )
+
+
+def get_insights(db: Session, user: User) -> FinanceInsightsOut:
+    from app.services.finance.analytics import build_finance_insights
+
+    profile, _ = profile_out(db, user)
+    transactions = db.scalars(select(Transaction).where(Transaction.user_id == user.id)).all()
+    raw = build_finance_insights(
+        user_id=user.id,
+        profile=profile,
+        balance=int(profile.current_balance),
+        transactions=transactions,
+    )
+    return FinanceInsightsOut.model_validate(raw)
 
 
 def reset(db: Session, user: User) -> FinanceSnapshot:

@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user
 from app.db.session import get_db
 from app.models import User
+from app.schemas.evidence import WhatIfInput, WhatIfOut
 from app.schemas.purchase import (
     PurchaseAnalysisInput,
     PurchaseAnalysisOut,
@@ -42,3 +43,12 @@ def record_purchase(
     db: Session = Depends(get_db),
 ) -> PurchaseRecordOut:
     return service.record_purchase(db, user, payload)
+
+
+@router.post("/whatif", response_model=WhatIfOut)
+def simulate_whatif(
+    payload: WhatIfInput,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> WhatIfOut:
+    return service.whatif(db, user, payload)

@@ -1,8 +1,7 @@
-"""Deterministic purchase decision engine – a Python port of
-``lib/purchase-engine.ts``.
+"""Deterministic purchase decision engine – parameterized by methodology v1.
 
 The engine is pure: it never touches the database, so the same math powers the
-REST API and the AI coach's ``simulate_purchase`` tool.
+REST API, What-if simulator, and the AI coach's ``simulate_purchase`` tool.
 """
 
 from __future__ import annotations
@@ -12,6 +11,7 @@ import math
 from collections.abc import Sequence
 from typing import Any
 
+from app.methodology.v1 import CURRENT_METHOD_VERSION, param_value
 from app.services.finance.calculations import (
     get_average_monthly,
     goal_progress,
@@ -72,15 +72,30 @@ def assess_purchase(
     balance: int,
     transactions: Sequence[Any],
     goals: Sequence[Any],
+    override_income: int | None = None,
+    override_expense: int | None = None,
 ) -> dict[str, Any]:
     price = int(price)
     balance = int(balance)
     average = get_average_monthly(transactions)
-    effective_income = max(average["income"], int(monthly_income))
-    monthly_expense = average["expense"] or jround(int(monthly_income) * 0.6)
-    monthly_savings = max(500_000, effective_income - monthly_expense)
 
-    buffer_months = int(merged_settings({"settings": settings}).get("safetyBufferMonths") or 0)
+    fallback_exp_ratio = float(param_value("fallback_expense_to_income_ratio"))
+    min_savings_floor = int(param_value("purchase_min_monthly_savings_floor"))
+
+    effective_income = (
+        int(override_income)
+        if override_income is not None
+        else max(average["income"], int(monthly_income))
+    )
+    monthly_expense = (
+        int(override_expense)
+        if override_expense is not None
+        else (average["expense"] or jround(int(monthly_income) * fallback_exp_ratio))
+    )
+    monthly_savings = max(min_savings_floor, effective_income - monthly_expense)
+
+    default_buf = int(param_value("default_safety_buffer_months"))
+    buffer_months = int(merged_settings({"settings": settings}).get("safetyBufferMonths") or default_buf)
     safety_buffer = jround(monthly_expense * buffer_months)
     remaining_after = balance - price
     shortfall = max(0, safety_buffer - remaining_after)
@@ -105,7 +120,7 @@ def assess_purchase(
         "months_to_save": max(1, math.ceil(price / monthly_savings)),
     }
 
-    if not _has_data(transactions, monthly_income):
+    if not _has_data(transactions, monthly_income) and override_income is None:
         return {
             "decision": "INSUFFICIENT_DATA",
             "score": 0,
@@ -131,34 +146,49 @@ def assess_purchase(
                 for label in _projection_months(6)
             ],
             "wait_months": 0,
+            "method_version": CURRENT_METHOD_VERSION,
         }
 
-    score = 100.0
-    score -= min(40, price_to_income * 25)
+    # All thresholds read from methodology v1
+    base_score = float(param_value("purchase_base_score"))
+    pti_weight = float(param_value("purchase_price_to_income_weight"))
+    pti_cap = float(param_value("purchase_price_to_income_cap"))
+    half_ratio = float(param_value("purchase_safety_buffer_half_ratio"))
+    comfort_ratio = float(param_value("purchase_safety_buffer_comfort_ratio"))
+    need_bonus = float(param_value("purchase_need_bonus"))
+    want_penalty = float(param_value("purchase_want_penalty"))
+    goal_delay_weight = float(param_value("purchase_goal_delay_weight"))
+    buy_threshold = float(param_value("purchase_buy_score_threshold"))
+    wait_threshold = float(param_value("purchase_wait_score_threshold"))
+    pti_avoid_threshold = float(param_value("purchase_price_to_income_avoid_threshold"))
+    buy_floor_ratio = float(param_value("purchase_safety_buffer_buy_floor_ratio"))
+
+    score = base_score
+    score -= min(pti_cap, price_to_income * pti_weight)
     if remaining_after < 0:
         score -= 55
-    elif remaining_after < safety_buffer * 0.5:
+    elif remaining_after < safety_buffer * half_ratio:
         score -= 30
     elif remaining_after < safety_buffer:
         score -= 18
-    elif remaining_after < safety_buffer * 1.3:
+    elif remaining_after < safety_buffer * comfort_ratio:
         score -= 8
-    score += 6 if intent == "need" else -4
-    score -= min(8, max_delay * 0.8)
+    score += need_bonus if intent == "need" else -want_penalty
+    score -= min(8, max_delay * goal_delay_weight)
     score = jround(clamp(score, 8, 97))
 
     if price > balance or remaining_after < 0:
         decision = "AVOID"
-    elif score < 45:
+    elif score < wait_threshold:
         decision = "AVOID"
-    elif score < 68:
+    elif score < buy_threshold:
         decision = "WAIT"
     else:
         decision = "BUY"
 
-    if decision == "WAIT" and price_to_income > 2:
+    if decision == "WAIT" and price_to_income > pti_avoid_threshold:
         decision = "AVOID"
-    if decision == "BUY" and remaining_after < safety_buffer * 0.9:
+    if decision == "BUY" and remaining_after < safety_buffer * buy_floor_ratio:
         decision = "WAIT"
 
     wait_months = (
@@ -296,6 +326,7 @@ def assess_purchase(
         "goal_impacts": goal_impacts,
         "projection": projection,
         "wait_months": wait_months,
+        "method_version": CURRENT_METHOD_VERSION,
     }
 
 

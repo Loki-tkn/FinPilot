@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useMemo } from "react";
 import {
   ArrowLeftRight,
+  BookOpen,
   LayoutDashboard,
   LogOut,
   ScanLine,
@@ -32,6 +33,7 @@ const TOOL_ITEMS = [
   { href: "/dashboard/scanner", label: "Scan sản phẩm", icon: ScanLine },
   { href: "/dashboard/purchase", label: "Purchase Coach", icon: ShoppingCart },
   { href: "/dashboard/coach", label: "AI Coach", icon: Sparkles, badge: "AI" },
+  { href: "/dashboard/methodology", label: "Phương pháp", icon: BookOpen },
 ];
 
 function isActive(pathname: string, href: string): boolean {

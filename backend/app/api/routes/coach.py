@@ -14,6 +14,7 @@ from app.schemas.coach import (
     CoachReplyOut,
     CoachStartersOut,
     SendMessageInput,
+    ToolCallLogOut,
 )
 from app.services.ai import service
 from app.services.ai.fallback import STARTERS
@@ -58,6 +59,15 @@ def delete_session(
 ) -> Response:
     service.delete_session(db, user, session_id)
     return Response(status_code=204)
+
+
+@router.get("/sessions/{session_id}/tool-calls", response_model=list[ToolCallLogOut])
+def session_tool_calls(
+    session_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[ToolCallLogOut]:
+    return service.list_session_tool_calls(db, user, session_id)
 
 
 @router.post("/sessions/{session_id}/messages", response_model=CoachReplyOut)

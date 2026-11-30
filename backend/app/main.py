@@ -9,7 +9,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.router import api_router
-from app.core.config import settings
+from app.core.config import settings, validate_production_settings
 from app.core.errors import register_error_handlers
 from app.db.seed import ensure_seed_data
 from app.db.session import SessionLocal
@@ -20,6 +20,7 @@ logger = logging.getLogger("finpilot")
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    validate_production_settings(settings)
     if settings.seed_on_startup:
         try:
             with SessionLocal() as db:

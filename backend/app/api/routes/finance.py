@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, require_confirmation
 from app.db.session import get_db
 from app.models import User
+from app.schemas.evidence import FinanceInsightsOut
 from app.schemas.finance import DashboardOverview, FinanceSnapshot, SpendingSummary
 from app.services.finance import service
 
@@ -33,6 +34,13 @@ def summary(
     db: Session = Depends(get_db),
 ) -> SpendingSummary:
     return service.get_summary(db, user, month)
+
+
+@router.get("/insights", response_model=FinanceInsightsOut)
+def insights(
+    user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> FinanceInsightsOut:
+    return service.get_insights(db, user)
 
 
 @router.post("/reset", response_model=FinanceSnapshot)

@@ -28,7 +28,11 @@ def test_fallback_reply_without_gemini_key(client, auth):
     assert body["mode"] == "fallback"
     assert body["message"]["role"] == "assistant"
     assert body["message"]["content"]
-    assert body["toolsUsed"] == []
+    assert "get_finance_overview" in body["toolsUsed"]
+    assert "get_spending_summary" in body["toolsUsed"]
+    assert len(body["evidence"]) >= 1
+    assert body["verification"]["status"] == "passed"
+    assert body["verification"]["orphanNumbers"] == 0
 
     stored = client.get(f"/api/coach/sessions/{session['id']}", headers=headers).json()
     assert [message["role"] for message in stored["messages"]] == [
@@ -36,6 +40,13 @@ def test_fallback_reply_without_gemini_key(client, auth):
         "user",
         "assistant",
     ]
+    assert len(stored["messages"][2]["evidence"]) >= 1
+
+    tool_calls = client.get(
+        f"/api/coach/sessions/{session['id']}/tool-calls", headers=headers
+    )
+    assert tool_calls.status_code == 200
+    assert len(tool_calls.json()) >= 2
 
 
 def test_message_length_is_validated(client, auth):

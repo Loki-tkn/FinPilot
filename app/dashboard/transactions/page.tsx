@@ -44,6 +44,7 @@ export default function TransactionsPage() {
   const [deleting, setDeleting] = useState<Transaction | null>(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [highlightId, setHighlightId] = useState<string | null>(null);
   const importRef = useRef<HTMLInputElement>(null);
 
   const months = useMemo(
@@ -51,10 +52,12 @@ export default function TransactionsPage() {
     [snapshot],
   );
 
-  const filtered = useMemo(
-    () => (snapshot ? filterTransactions(snapshot.transactions, filters) : []),
-    [snapshot, filters],
-  );
+  const filtered = useMemo(() => {
+    if (!snapshot) return [];
+    const base = filterTransactions(snapshot.transactions, filters);
+    if (!highlightId) return base;
+    return base.filter((txn) => txn.id === highlightId);
+  }, [snapshot, filters, highlightId]);
 
   const totals = useMemo(() => sumByType(filtered), [filtered]);
   const visible = filtered.slice(0, visibleCount);
@@ -65,12 +68,15 @@ export default function TransactionsPage() {
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    if (new URLSearchParams(window.location.search).get("new") === "1") {
-      setEditing(null);
-      setFormOpen(true);
-      window.history.replaceState(null, "", "/dashboard/transactions");
-    }
-  }, []);
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("new") === "1") {
+        setEditing(null);
+        setFormOpen(true);
+        window.history.replaceState(null, "", "/dashboard/transactions");
+      }
+      const hl = params.get("highlight");
+      if (hl) setHighlightId(hl);
+    }, []);
 
   if (!snapshot) return null;
 
@@ -181,9 +187,8 @@ export default function TransactionsPage() {
             <div>
               <p className="text-xs text-muted-foreground">Chênh lệch</p>
               <p
-                className={`num mt-0.5 text-lg font-semibold ${
-                  totals.income - totals.expense >= 0 ? "text-emerald-600" : "text-rose-600"
-                }`}
+                className={`num mt-0.5 text-lg font-semibold ${totals.income - totals.expense >= 0 ? "text-emerald-600" : "text-rose-600"
+                  }`}
               >
                 {totals.income - totals.expense >= 0 ? "+" : "−"}
                 {formatCurrency(Math.abs(totals.income - totals.expense))}
@@ -195,6 +200,22 @@ export default function TransactionsPage() {
 
       <Card>
         <CardHeader className="border-b border-border/60 pb-4">
+          {highlightId && (
+            <div className="mb-3 flex items-center justify-between rounded-xl border border-brand-200 bg-brand-50 px-3 py-2 text-xs text-brand-800">
+              <span>Đang mở giao dịch căn cứ từ Coach (ID: {highlightId.slice(0, 12)})</span>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 text-xs"
+                onClick={() => {
+                  setHighlightId(null);
+                  window.history.replaceState(null, "", "/dashboard/transactions");
+                }}
+              >
+                Xem tất cả
+              </Button>
+            </div>
+          )}
           <TransactionFiltersBar
             filters={filters}
             onChange={setFilters}
@@ -260,8 +281,8 @@ export default function TransactionsPage() {
         description={
           deleting
             ? `Giao dịch "${deleting.title}" trị giá ${formatCurrency(
-                deleting.amount,
-              )} sẽ bị xoá và số dư sẽ được điều chỉnh lại.`
+              deleting.amount,
+            )} sẽ bị xoá và số dư sẽ được điều chỉnh lại.`
             : ""
         }
         confirmLabel="Xoá giao dịch"

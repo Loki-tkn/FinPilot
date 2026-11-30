@@ -47,6 +47,19 @@ def _str(name: str, default: str) -> str:
     return raw if raw is not None else default
 
 
+DEFAULT_JWT_SECRET = "finpilot-local-dev-secret-change-me"
+
+
+def validate_production_settings(cfg: "Settings") -> None:
+    """Refuse to run in production with the default or missing JWT secret."""
+    if cfg.is_production and (
+        not cfg.jwt_secret or cfg.jwt_secret == DEFAULT_JWT_SECRET or len(cfg.jwt_secret) < 16
+    ):
+        raise RuntimeError(
+            "JWT_SECRET không được để giá trị mặc định hoặc quá ngắn khi APP_ENV=production."
+        )
+
+
 @dataclass(frozen=True)
 class Settings:
     app_name: str
@@ -91,7 +104,7 @@ def get_settings() -> Settings:
             "DATABASE_URL",
             "postgresql+psycopg://postgres:postgres@localhost:5432/finpilot",
         ),
-        jwt_secret=_str("JWT_SECRET", "finpilot-local-dev-secret-change-me"),
+        jwt_secret=_str("JWT_SECRET", DEFAULT_JWT_SECRET),
         jwt_algorithm=_str("JWT_ALGORITHM", "HS256"),
         access_token_minutes=_int("ACCESS_TOKEN_MINUTES", 60 * 24 * 7),
         cors_origins=origins or ("http://localhost:3000",),

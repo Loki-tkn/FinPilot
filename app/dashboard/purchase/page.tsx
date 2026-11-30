@@ -10,13 +10,14 @@ import {
   Loader2,
   ScanLine,
   ShoppingCart,
+  SlidersHorizontal,
   Sparkles,
   Target,
   Wallet,
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
-import type { Product, PurchaseAssessment } from "@/types";
+import type { Product, PurchaseAssessment, WhatIfResult } from "@/types";
 import { useFinance } from "@/components/providers/finance-provider";
 import { PageHeader } from "@/components/shared/page-header";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
@@ -35,6 +36,7 @@ import {
 } from "@/components/ui/select";
 import { ProjectionChart } from "@/components/purchase/projection-chart";
 import { purchaseService } from "@/services/purchase.service";
+import { insightsService } from "@/services/insights.service";
 import { decisionStyle } from "@/lib/purchase-engine";
 import { readLastScan } from "@/lib/scanned-product";
 import { goalProgress } from "@/lib/finance";
@@ -60,6 +62,11 @@ export default function PurchasePage() {
   const [assessing, setAssessing] = useState(true);
   const [assessmentError, setAssessmentError] = useState<string | null>(null);
   const [retryToken, setRetryToken] = useState(0);
+  const [whatIfOpen, setWhatIfOpen] = useState(false);
+  const [whatIfIncome, setWhatIfIncome] = useState<number | null>(null);
+  const [whatIfExpensePct, setWhatIfExpensePct] = useState(0);
+  const [whatIfGoalDelta, setWhatIfGoalDelta] = useState(0);
+  const [whatIfResult, setWhatIfResult] = useState<WhatIfResult | null>(null);
 
   useEffect(() => {
     const scan = readLastScan();
@@ -109,6 +116,43 @@ export default function PurchasePage() {
       window.clearTimeout(timer);
     };
   }, [snapshot, product, numericPrice, retryToken]);
+
+  useEffect(() => {
+    if (!whatIfOpen || !snapshot || !product || numericPrice <= 0) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      insightsService
+        .runWhatIf(
+          snapshot,
+          {
+            monthlyIncome: whatIfIncome ?? snapshot.profile.monthlyIncome,
+            monthlyExpenseDeltaPercent: whatIfExpensePct,
+            goalContributionDelta: whatIfGoalDelta,
+            price: numericPrice,
+            productId: product.id,
+            productName: product.name,
+            intent: product.intent,
+          },
+          product,
+        )
+        .then((res) => {
+          if (!cancelled) setWhatIfResult(res);
+        })
+        .catch(() => { });
+    }, 180);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [
+    whatIfOpen,
+    snapshot,
+    product,
+    numericPrice,
+    whatIfIncome,
+    whatIfExpensePct,
+    whatIfGoalDelta,
+  ]);
 
   if (!snapshot) return null;
 
@@ -345,13 +389,12 @@ export default function PurchasePage() {
                       {item.label}
                     </p>
                     <p
-                      className={`num mt-1 text-sm font-semibold ${
-                        item.tone === "rose"
+                      className={`num mt-1 text-sm font-semibold ${item.tone === "rose"
                           ? "text-rose-600"
                           : item.tone === "amber"
                             ? "text-amber-600"
                             : "text-navy-900"
-                      }`}
+                        }`}
                     >
                       {item.value}
                     </p>
@@ -472,7 +515,7 @@ export default function PurchasePage() {
                   {formatCurrency(
                     Math.abs(
                       (assessment.projection.at(-1)?.wait ?? 0) -
-                        (assessment.projection.at(-1)?.buyNow ?? 0),
+                      (assessment.projection.at(-1)?.buyNow ?? 0),
                     ),
                   )}
                   .
@@ -480,6 +523,125 @@ export default function PurchasePage() {
               </CardContent>
             </Card>
           </div>
+
+          <Card>
+            <CardHeader>
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <SlidersHorizontal className="h-4 w-4 text-brand-600" />
+                    Mô phỏng giả định (What-if)
+                  </CardTitle>
+                  <CardDescription>
+                    Thử chỉnh thu nhập hoặc chi tiêu để tính lại (chỉ đọc, không ghi dữ liệu).
+                  </CardDescription>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    if (whatIfIncome === null) setWhatIfIncome(snapshot.profile.monthlyIncome);
+                    setWhatIfOpen((v) => !v);
+                  }}
+                >
+                  {whatIfOpen ? "Thu gọn" : "Thử giả định"}
+                </Button>
+              </div>
+            </CardHeader>
+            {whatIfOpen && (
+              <CardContent className="space-y-4 border-t border-border/60 pt-4">
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <div className="space-y-1.5">
+                    <div className="flex justify-between text-xs">
+                      <Label>Thu nhập/tháng</Label>
+                      <span className="num font-semibold text-navy-900">
+                        {formatCurrency(whatIfIncome ?? snapshot.profile.monthlyIncome)}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={5_000_000}
+                      max={100_000_000}
+                      step={1_000_000}
+                      value={whatIfIncome ?? snapshot.profile.monthlyIncome}
+                      onChange={(e) => setWhatIfIncome(Number(e.target.value))}
+                      className="w-full accent-brand-600"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="flex justify-between text-xs">
+                      <Label>Biến động chi tiêu</Label>
+                      <span className="num font-semibold text-navy-900">
+                        {whatIfExpensePct > 0 ? `+${whatIfExpensePct}%` : `${whatIfExpensePct}%`}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={-50}
+                      max={50}
+                      step={5}
+                      value={whatIfExpensePct}
+                      onChange={(e) => setWhatIfExpensePct(Number(e.target.value))}
+                      className="w-full accent-brand-600"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="flex justify-between text-xs">
+                      <Label>Đổi góp mục tiêu</Label>
+                      <span className="num font-semibold text-navy-900">
+                        {whatIfGoalDelta >= 0 ? "+" : ""}
+                        {formatCurrency(whatIfGoalDelta)}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={-5_000_000}
+                      max={10_000_000}
+                      step={500_000}
+                      value={whatIfGoalDelta}
+                      onChange={(e) => setWhatIfGoalDelta(Number(e.target.value))}
+                      className="w-full accent-brand-600"
+                    />
+                  </div>
+                </div>
+
+                {whatIfResult && (
+                  <div className="rounded-xl border border-brand-200 bg-brand-50/50 p-3.5 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <Badge variant="outline" className="border-brand-300 bg-white text-brand-700">
+                        {whatIfResult.label}
+                      </Badge>
+                      {whatIfResult.assessment && (
+                        <span className="font-semibold text-navy-900">
+                          Kết luận mới: {whatIfResult.assessment.decision} ({whatIfResult.assessment.score}/100)
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-3 grid gap-2 sm:grid-cols-3">
+                      <div className="rounded-lg bg-white p-2.5">
+                        <p className="text-[11px] text-muted-foreground">Dòng tiền ròng mới</p>
+                        <p className="num font-semibold text-navy-900">
+                          {formatCurrency(whatIfResult.monthlyNet)}
+                        </p>
+                      </div>
+                      <div className="rounded-lg bg-white p-2.5">
+                        <p className="text-[11px] text-muted-foreground">Quỹ an toàn mới</p>
+                        <p className="num font-semibold text-navy-900">
+                          {formatCurrency(whatIfResult.safetyBuffer)}
+                        </p>
+                      </div>
+                      <div className="rounded-lg bg-white p-2.5">
+                        <p className="text-[11px] text-muted-foreground">Chi an toàn mới</p>
+                        <p className="num font-semibold text-brand-700">
+                          {formatCurrency(whatIfResult.safeToSpend)}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </CardContent>
+            )}
+          </Card>
 
           <Card className="border-brand-100 bg-brand-50/40">
             <CardContent className="flex flex-col items-start gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">

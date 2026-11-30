@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 
 from sqlalchemy import select
@@ -101,8 +102,11 @@ def scan(
             product.price = int(price)
         product_id = existing.id
     else:
+        digest = hashlib.sha1(
+            extraction.name.strip().lower().encode("utf-8")
+        ).hexdigest()[:8]
         product = ProductOut(
-            id=f"custom-{abs(hash(extraction.name)) % 10**8:08d}",
+            id=f"custom-{digest}",
             name=extraction.name,
             brand=extraction.brand,
             category=extraction.category,  # type: ignore[arg-type]

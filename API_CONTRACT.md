@@ -81,6 +81,8 @@ the available balance.
 | GET | `/finance/snapshot` | `{profile, balance, transactions[], goals[]}` – the shape every mutation returns |
 | GET | `/finance/overview` | Dashboard KPIs, 6-month cash flow, category spending, safe-to-spend |
 | GET | `/finance/summary?month=YYYY-MM` | Totals + category breakdown for one month |
+| GET | `/finance/insights` | Data quality (0–100), anomalies, recurring expenses, 3 scenarios, bootstrap P10/P50/P90 |
+| GET | `/methodology` | Versioned `methodology-v1` rules, heuristics, rationales and disclaimer |
 | POST | `/finance/reset?confirm=true` | Demo account → seed data; other accounts → empty wallet |
 
 `GET /transactions` returns `TransactionPage`:
@@ -155,10 +157,11 @@ onTrack, neededPerMonth}`.
 | --- | --- | --- |
 | GET | `/products` | Seeded catalogue (11 products) |
 | GET | `/products/{id}` | Single product |
-| POST | `/scanner/scan` | multipart: `file?` (image ≤ 8MB), `name?`, `price?` |
+| POST | `/scanner/scan` | multipart: `file?` (JPEG/PNG/WebP magic-bytes checked, ≤ 8MB, rate-limited), `name?`, `price?` |
 | POST | `/purchase/analyses` | `{productId?, product?, price}` |
 | GET | `/purchase/analyses?limit=20` | Latest analyses for the caller |
 | POST | `/purchase/purchases` | `{analysisId, confirm:true, title?}` |
+| POST | `/purchase/whatif` | Read-only what-if recalculation `{monthlyIncome?, monthlyExpenseDeltaPercent?, goalContributionDelta?, price?, productId?, productName?, intent?}` |
 
 Scanner response (`ScanResult` + server fields):
 
@@ -197,6 +200,7 @@ insufficient balance (`400`), then creates an expense transaction and returns
 | GET | `/coach/sessions` | 20 most recent sessions with messages |
 | GET | `/coach/sessions/{id}` | One session (404 for another user's session) |
 | DELETE | `/coach/sessions/{id}` | `204` |
+| GET | `/coach/sessions/{id}/tool-calls` | Audit log of executed tools and evidence IDs for the session |
 | POST | `/coach/sessions/{id}/messages` | `{content: 1..2000 chars}` |
 
 Reply:
@@ -209,21 +213,31 @@ Reply:
     "role": "assistant",
     "content": "Tháng này bạn đã chi …",
     "createdAt": "2026-11-27T08:20:00Z",
-    "suggestions": ["…"]
+    "suggestions": ["…"],
+    "evidence": [ /* Evidence[] */ ],
+    "caveats": ["…"],
+    "verification": { "status": "passed", "orphanNumbers": 0 },
+    "mode": "gemini"
   },
-  "mode": "gemini",     // or "fallback" when Gemini is unavailable
-  "toolsUsed": ["get_finance_overview", "simulate_purchase"]
+  "mode": "gemini",     // or "fallback" when Gemini is unavailable or verifier blocked
+  "toolsUsed": ["get_finance_overview", "simulate_purchase"],
+  "evidence": [ /* Evidence[] */ ],
+  "caveats": ["…"],
+  "verification": { "status": "passed", "orphanNumbers": 0 }
 }
 ```
 
 Limits: `AI_RATE_LIMIT_PER_HOUR` requests per user per hour (in-process limiter), last
 `AI_MAX_HISTORY_MESSAGES` messages sent as context, `AI_MAX_OUTPUT_TOKENS` output budget,
-2000-character user messages. With no `GEMINI_API_KEY` (or on a Gemini error) the server
-uses a deterministic, database-grounded Vietnamese fallback and reports `mode: "fallback"`.
+2000-character user messages. Gemini runs a 2-step pipeline (function calling to collect
+`{result, evidence[]}` → JSON writer using `[[Ex]]` placeholders → verifier + VN renderer).
+Purchase questions enforce `simulate_purchase`. On missing key, invalid JSON, or orphan-number
+violation, the server uses the deterministic fallback grounded in the same tools and evidence.
 
 ### AI tools (Gemini function calling)
 
-The model can only request these read-only backend functions; it never touches SQL:
+The model can only request these read-only backend functions; it never touches SQL, and
+transaction titles/notes are PII-anonymized:
 
 - `get_finance_overview`
 - `get_spending_summary {month?}`
@@ -231,6 +245,7 @@ The model can only request these read-only backend functions; it never touches S
 - `get_goals`
 - `get_recent_transactions {limit?}`
 - `simulate_purchase {price, product_name?, intent?}`
+- `get_financial_insights`
 
 Tool arguments are executed with the authenticated user's `user_id`; tool results contain
 aggregates, not account identifiers, notes or credentials. `simulate_purchase` uses the

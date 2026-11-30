@@ -209,17 +209,188 @@ export interface PurchaseAssessment {
   waitMonths: number;
 }
 
+export interface SourceRef {
+  type: "transaction" | "goal" | "profile" | "reference";
+  id: string;
+  label?: string;
+}
+
+export type EvidenceKind = "metric" | "projection" | "rule" | "reference";
+export type EvidenceUnit = "VND" | "month" | "percent" | "count" | "text";
+export type ConfidenceLevel = "high" | "medium" | "low";
+
+export interface Evidence {
+  id: string;
+  kind: EvidenceKind;
+  claimKey: string;
+  label: string;
+  value: number | string;
+  unit: EvidenceUnit;
+  formula: string;
+  inputs: Record<string, number | string>;
+  sources: SourceRef[];
+  asOf: string;
+  methodVersion: string;
+  assumptions: string[];
+  confidence: ConfidenceLevel;
+}
+
+export interface VerificationSummary {
+  status: "passed" | "repaired" | "blocked";
+  orphanNumbers: number;
+  reason?: string | null;
+}
+
 export interface ChatMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
   createdAt: string;
   suggestions?: string[];
+  evidence?: Evidence[];
+  caveats?: string[];
+  verification?: VerificationSummary | null;
+  mode?: "gemini" | "fallback" | null;
 }
 
 export interface CoachReply {
   content: string;
   suggestions: string[];
+  evidence?: Evidence[];
+  caveats?: string[];
+  verification?: VerificationSummary;
+  mode?: "gemini" | "fallback";
+}
+
+export interface ToolCallLog {
+  id: string;
+  messageId: string;
+  toolName: string;
+  argsJson: Record<string, unknown>;
+  resultJson: Record<string, unknown>;
+  truncated: boolean;
+  evidenceIds: string[];
+  durationMs: number;
+  createdAt: string;
+}
+
+export interface MethodologyParam {
+  name: string;
+  group: string;
+  label: string;
+  value: number | string;
+  unit: string;
+  type: "heuristic" | "policy" | "user_setting";
+  rationale: string;
+}
+
+export interface Methodology {
+  version: string;
+  disclaimer: string;
+  params: MethodologyParam[];
+}
+
+export interface DataQualityComponent {
+  key: string;
+  label: string;
+  score: number;
+  maxScore: number;
+  detail: string;
+}
+
+export interface DataQuality {
+  score: number;
+  confidence: ConfidenceLevel;
+  isSufficient: boolean;
+  monthsWithData: number;
+  uncategorizedRatio: number;
+  incomeCv: number;
+  todoList: string[];
+  components: DataQualityComponent[];
+}
+
+export interface AnomalyItem {
+  transactionId: string;
+  title: string;
+  category: string;
+  amount: number;
+  date: string;
+  reason: string;
+  zScore: number;
+}
+
+export interface RecurringExpense {
+  merchantKey: string;
+  title: string;
+  category: string;
+  averageAmount: number;
+  avgIntervalDays: number;
+  occurrences: number;
+  transactionIds: string[];
+}
+
+export interface ScenarioPoint {
+  scenario: "bad" | "base" | "good";
+  label: string;
+  monthlyIncome: number;
+  monthlyExpense: number;
+  monthlyNet: number;
+  balance6m: number;
+  balance12m: number;
+}
+
+export interface ForecastBandPoint {
+  month: string;
+  p10: number;
+  p50: number;
+  p90: number;
+}
+
+export interface BootstrapForecast {
+  sufficient: boolean;
+  horizonMonths: number;
+  simulations: number;
+  seedKey: string;
+  p10EndBalance: number;
+  p50EndBalance: number;
+  p90EndBalance: number;
+  series: ForecastBandPoint[];
+  assumptions: string[];
+}
+
+export interface FinanceInsights {
+  asOf: string;
+  methodVersion: string;
+  dataQuality: DataQuality;
+  anomalies: AnomalyItem[];
+  recurring: RecurringExpense[];
+  scenarios: ScenarioPoint[];
+  bootstrap6m: BootstrapForecast;
+  bootstrap12m: BootstrapForecast;
+  evidence: Evidence[];
+}
+
+export interface WhatIfInput {
+  monthlyIncome?: number;
+  monthlyExpenseDeltaPercent: number;
+  goalContributionDelta: number;
+  price?: number;
+  productId?: string;
+  productName?: string;
+  intent?: PurchaseIntent;
+}
+
+export interface WhatIfResult {
+  isUserAdjusted: boolean;
+  label: string;
+  monthlyIncome: number;
+  monthlyExpense: number;
+  monthlyNet: number;
+  safetyBuffer: number;
+  safeToSpend: number;
+  assessment: PurchaseAssessment | null;
+  scenarios: ScenarioPoint[];
+  evidence: Evidence[];
 }
 
 export interface AuthSession {

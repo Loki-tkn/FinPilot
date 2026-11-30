@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.errors import AppError
 from app.db.base import utcnow
 from app.models import Goal, Product, PurchaseAnalysis, Transaction, User
+from app.schemas.evidence import WhatIfInput, WhatIfOut
 from app.schemas.finance import FinanceSnapshot
 from app.schemas.product import ProductOut
 from app.schemas.purchase import (
@@ -172,3 +173,30 @@ def record_purchase(
 
     snapshot: FinanceSnapshot = snapshot_out(db, user)
     return PurchaseRecordOut(transaction_id=transaction.id, snapshot=snapshot)
+
+
+def whatif(db: Session, user: User, payload: WhatIfInput) -> WhatIfOut:
+    from app.services.finance.analytics import run_whatif
+
+    profile, _ = profile_out(db, user)
+    transactions = db.scalars(
+        select(Transaction).where(Transaction.user_id == user.id)
+    ).all()
+    goals = db.scalars(select(Goal).where(Goal.user_id == user.id)).all()
+
+    product_dict = None
+    if payload.product_id:
+        product = db.get(Product, payload.product_id)
+        if product:
+            product_dict = ProductOut.model_validate(product).model_dump()
+
+    raw = run_whatif(
+        user_id=user.id,
+        profile=profile,
+        balance=int(profile.current_balance),
+        transactions=transactions,
+        goals=goals,
+        params=payload.model_dump(),
+        product=product_dict,
+    )
+    return WhatIfOut.model_validate(raw)
