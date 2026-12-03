@@ -1,0 +1,83 @@
+{
+  "_comment": "Ground truth for real receipt photos in tests/data/real_receipts/ (images are git-ignored). null = not printed / not legible on the photo, so the scanner must not invent it. merchant_any: any of these (accent-insensitive) counts as correct.",
+  "cases": [
+    {
+      "file": "winmart.jpg",
+      "kind": "VN supermarket, small phone photo on a table, curled paper, discount column",
+      "merchant_any": ["WinMart"],
+      "date": "2026-12-03",
+      "total": 162700,
+      "currency": "VND",
+      "category": "shopping",
+      "subtotal": 162700,
+      "discount": 7400,
+      "items": 3
+    },
+    {
+      "file": "metro_ticket.jpg",
+      "kind": "VN metro ticket held in hand, tilted, QR code, expiry date next to issue date",
+      "merchant_any": ["CTY TNHH MTV DUONG SAT DO THI SO 1"],
+      "date": "2026-11-22",
+      "total": 17000,
+      "currency": "VND",
+      "category": "transport"
+    },
+    {
+      "file": "vn_food.jpg",
+      "kind": "VN restaurant bill (English), creased and curved, header cut off, USD conversion line",
+      "merchant_any": null,
+      "date": null,
+      "total": 1030000,
+      "currency": "VND",
+      "category": "food",
+      "items": 7
+    },
+    {
+      "file": "en_store.jpg",
+      "kind": "Faint purple dot-matrix print, ===== separators, cash and change",
+      "merchant_any": ["CHIN H. MEEN & SON'S LTD"],
+      "date": "2013-03-30",
+      "total": 19.5,
+      "currency": null,
+      "paid": 20.0,
+      "change": 0.5,
+      "items": 1
+    },
+    {
+      "file": "swiss.jpg",
+      "kind": "Swiss restaurant bill, large photo, CHF, tax-included line, EUR conversion",
+      "merchant_any": ["Berghotel", "Berghotel Grosse Scheidegg", "Grosse Scheidegg"],
+      "date": "2007-07-30",
+      "total": 54.5,
+      "currency": "CHF",
+      "tax": 3.85
+    },
+    {
+      "file": "swiss_1920.jpg",
+      "kind": "Same bill, downscaled JPEG",
+      "merchant_any": ["Berghotel", "Berghotel Grosse Scheidegg", "Grosse Scheidegg"],
+      "date": "2007-07-30",
+      "total": 54.5,
+      "currency": "CHF",
+      "tax": 3.85
+    },
+    {
+      "file": "en_wikipedia_food.jpg",
+      "kind": "Mobile-money transfer screenshot (amount in a faint header, no total label)",
+      "merchant_any": ["OPay"],
+      "date": "2024-09-06",
+      "total": 70000,
+      "currency": null
+    },
+    {
+      "file": "en_cash_sample.jpg",
+      "kind": "Blank receipt form (no amounts, no date)",
+      "merchant_any": ["BEST REAL ESTATE"],
+      "date": null,
+      "total": null,
+      "currency": null,
+      "reject_ok": true
+    }
+  ],
+  "degrade": ["winmart.jpg", "metro_ticket.jpg", "vn_food.jpg", "en_store.jpg"]
+}

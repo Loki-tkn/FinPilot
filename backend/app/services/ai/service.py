@@ -48,6 +48,28 @@ QUY TẮC BẮT BUỘC:
 4. Trả lời bằng tiếng Việt, ngắn gọn (tối đa ~220 từ), dùng bullet khi liệt kê, nêu rõ đây là gợi ý tham khảo chứ không phải lời khuyên đầu tư."""
 
 
+def _writer_generation_config() -> dict[str, Any]:
+    """JSON writer config. Gemini 2.5 "thinking" tokens count against maxOutputTokens, which
+    truncated the JSON (-> invalid_json -> blocked). Flash models can disable thinking; other
+    models get a larger budget."""
+    config: dict[str, Any] = {
+        "temperature": 0.2,
+        "maxOutputTokens": max(settings.ai_max_output_tokens, 2048),
+        "responseMimeType": "application/json",
+    }
+    if "flash" in settings.gemini_model:
+        config["thinkingConfig"] = {"thinkingBudget": 0}
+    return config
+
+
+_FALLBACK_REASON_CAVEATS = {
+    "verifier_blocked": "Câu trả lời AI chứa số liệu không có căn cứ nên đã bị chặn; nội dung dưới đây được tính trực tiếp từ dữ liệu của bạn.",
+    "invalid_json": "Câu trả lời AI không đúng định dạng nên đã bị chặn; nội dung dưới đây được tính trực tiếp từ dữ liệu của bạn.",
+    "unknown_evidence_slots": "Câu trả lời AI trích dẫn căn cứ không tồn tại nên đã bị chặn; nội dung dưới đây được tính trực tiếp từ dữ liệu của bạn.",
+    "missing_simulate_purchase": "AI chưa chạy mô phỏng mua hàng nên câu trả lời đã bị chặn; kết quả dưới đây dùng mô phỏng của hệ thống.",
+}
+
+
 class _VerificationBlocked(Exception):
     def __init__(self, reason: str, message: str) -> None:
         super().__init__(message)
@@ -190,6 +212,14 @@ def _history(db: Session, session: ChatSession) -> list[ChatMessage]:
     return list(messages)[-settings.ai_max_history_messages :]
 
 
+def _previous_user_text(messages: list[ChatMessage], current: str) -> str | None:
+    """The user message before the current one (history already includes the current one)."""
+    user_texts = [m.content for m in messages if m.role == "user"]
+    if user_texts and user_texts[-1] == current:
+        user_texts = user_texts[:-1]
+    return user_texts[-1] if user_texts else None
+
+
 def _contents(messages: list[ChatMessage]) -> list[dict[str, Any]]:
     contents: list[dict[str, Any]] = []
     for message in messages:
@@ -268,7 +298,9 @@ def _generate_two_step(
     tool_logs: list[dict[str, Any]] = []
     cache: dict[str, tuple[dict[str, Any], list[Evidence]]] = {}
 
-    purchase_info = detect_purchase_intent(db, user_text)
+    purchase_info = detect_purchase_intent(
+        db, user_text, previous_user_text=_previous_user_text(messages, user_text)
+    )
     is_purchase = bool(purchase_info["is_purchase"])
     nudged_purchase = False
     draft_hint = ""
@@ -355,6 +387,7 @@ def _generate_two_step(
     # ── Step 2: Tool-free JSON writing step using [[Ex]] slots ─────────────────
     slot_map = build_slot_map(all_evidence)
     allowed_texts = [p.name for p in db.scalars(select(Product)).all()]
+    allowed_texts.append(user.name)
     if purchase_info.get("product"):
         allowed_texts.append(purchase_info["product"].name)
 
@@ -381,11 +414,7 @@ def _generate_two_step(
             {
                 "contents": writer_contents,
                 "systemInstruction": {"parts": [{"text": WRITER_STEP_SYSTEM_INSTRUCTION}]},
-                "generationConfig": {
-                    "temperature": 0.2,
-                    "maxOutputTokens": settings.ai_max_output_tokens,
-                    "responseMimeType": "application/json",
-                },
+                "generationConfig": _writer_generation_config(),
             }
         )
         writer_parts = gemini_client.response_parts(writer_payload)
@@ -470,10 +499,25 @@ def send_message(
             verification,
             tool_logs,
         ) = _generate_two_step(db, user, messages, text)
-    except (_VerificationBlocked, gemini_client.GeminiError) as exc:
-        logger.info("Coach fallback: %s", exc)
+    except Exception as exc:  # noqa: BLE001 - any AI failure must degrade to verified fallback
+        if isinstance(exc, (_VerificationBlocked, gemini_client.GeminiError)):
+            logger.info("Coach fallback: %s", exc)
+        else:
+            logger.exception("Unexpected error in Gemini coach pipeline; using fallback.")
         mode = "fallback"
+        # Only a verifier block marks the message as "blocked"; outages are reported in caveats.
         reason = exc.reason if isinstance(exc, _VerificationBlocked) else None
+        if reason:
+            fallback_note = _FALLBACK_REASON_CAVEATS.get(
+                reason,
+                "Câu trả lời AI chưa qua được bước kiểm chứng số liệu; nội dung dưới đây được tính trực tiếp từ dữ liệu của bạn.",
+            )
+        elif not gemini_client.is_configured():
+            fallback_note = "Chưa cấu hình Gemini nên FinPilot dùng chế độ trả lời theo quy tắc, số liệu lấy từ dữ liệu của bạn."
+        elif isinstance(exc, gemini_client.GeminiError):
+            fallback_note = f"Không gọi được Gemini ({exc}) Câu trả lời dưới đây được tính trực tiếp từ dữ liệu của bạn."
+        else:
+            fallback_note = "Gemini gặp lỗi khi xử lý; câu trả lời dưới đây được tính trực tiếp từ dữ liệu của bạn."
         (
             reply,
             suggestions,
@@ -481,10 +525,22 @@ def send_message(
             caveats,
             verification,
             fb_logs,
-        ) = fallback.build_reply_with_evidence(db, user, text, verification_reason=reason)
+        ) = fallback.build_reply_with_evidence(
+            db,
+            user,
+            text,
+            verification_reason=reason,
+            previous_user_text=_previous_user_text(messages, text),
+        )
         # Preserve any Step-1 logs + fallback logs, and record fallback tools used
         tool_logs.extend(fb_logs)
         tools_used = [log["tool_name"] for log in tool_logs]
+        caveats = [fallback_note, *[c for c in caveats if c != fallback_note]]
+
+    if not reply or not reply.strip():
+        # Defence in depth: never persist or render an empty assistant message.
+        logger.error("Coach produced an empty reply (mode=%s); using safe message.", mode)
+        reply = fallback.NO_EVIDENCE_REPLY
 
     assistant_message = ChatMessage(
         session_id=session.id,

@@ -31,7 +31,7 @@ export const COACH_INTENTS: CoachIntent[] = [
     id: "purchase",
     keywords: ["có nên mua", "nên mua", "mua iphone", "mua macbook", "mua điện thoại", "mua laptop", "sắm", "mua gì"],
     reply:
-      "Trước khi chốt một món đồ, mình luôn chạy 3 bước trong Purchase Coach:\n\n1. **Khả năng chi trả** – Sau khi mua, số dư còn lại phải giữ được quỹ an toàn {bufMonths} tháng chi phí, tương đương khoảng {safetyBuffer}.\n2. **Tác động mục tiêu** – Mỗi đồng chi cho món đồ là một đồng không đi vào mục tiêu. Hiện tại mục tiêu gần nhất của bạn còn thiếu {goalRemaining}.\n3. **Thời điểm** – Nếu chưa đủ an toàn, chờ thêm 1–2 tháng thường rẻ hơn rất nhiều so với việc phải vay hoặc rút quỹ khẩn cấp.\n\nBạn hãy quét sản phẩm ở mục **Scan sản phẩm**, mình sẽ đưa ra kết luận BUY / WAIT / AVOID kèm con số cụ thể.",
+      "Trước khi chốt một món đồ, mình luôn chạy 3 bước trong Purchase Coach:\n\n1. **Khả năng chi trả** – Sau khi mua, số dư còn lại phải giữ được quỹ an toàn {bufMonths} tháng chi phí, tương đương khoảng {safetyBuffer}.\n2. **Tác động mục tiêu** – Mỗi đồng chi cho món đồ là một đồng không đi vào mục tiêu. Hiện tại mục tiêu gần nhất của bạn còn thiếu {goalRemaining}.\n3. **Thời điểm** – Nếu chưa đủ an toàn, chờ thêm 1–2 tháng thường rẻ hơn rất nhiều so với việc phải vay hoặc rút quỹ khẩn cấp.\n\nBạn hãy mở **Purchase Coach** và nhập món đồ cùng giá, mình sẽ đưa ra kết luận BUY / WAIT / AVOID kèm con số cụ thể.",
     suggestions: [
       "Tôi có nên mua iPhone 16 Pro Max?",
       "Quỹ an toàn của tôi nên là bao nhiêu?",

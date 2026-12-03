@@ -24,6 +24,41 @@ import { TransactionTable } from "@/components/transactions/transaction-table";
 import { availableMonths, filterTransactions, sumByType } from "@/lib/finance";
 import { formatCurrency } from "@/lib/format";
 import { transactionsService } from "@/services/transactions.service";
+import { ApiError } from "@/services/api";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+
+const IMPORT_ACCEPT = [
+  ".csv",
+  "text/csv",
+  ".xlsx",
+  ".xlsm",
+  ".xls",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.ms-excel",
+  "application/vnd.ms-excel.sheet.macroEnabled.12",
+].join(",");
+
+const COLUMN_LABELS: Record<string, string> = {
+  date: "Ngày",
+  amount: "Số tiền",
+  debit: "Ghi nợ",
+  credit: "Ghi có",
+  title: "Nội dung",
+  merchant: "Đối tác",
+  category: "Danh mục",
+  type: "Thu/Chi",
+  status: "Trạng thái",
+  ref: "Mã GD",
+};
 
 const DEFAULT_FILTERS: TransactionFilters = {
   search: "",
@@ -45,6 +80,8 @@ export default function TransactionsPage() {
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [importing, setImporting] = useState(false);
   const [highlightId, setHighlightId] = useState<string | null>(null);
+  const [passwordPrompt, setPasswordPrompt] = useState<{ file: File; error: string | null } | null>(null);
+  const [password, setPassword] = useState("");
   const importRef = useRef<HTMLInputElement>(null);
 
   const months = useMemo(
@@ -80,18 +117,31 @@ export default function TransactionsPage() {
 
   if (!snapshot) return null;
 
-  const handleImport = async (file: File | undefined) => {
+  const handleImport = async (file: File | undefined, password?: string) => {
     if (!file) return;
     setImporting(true);
     try {
-      const result = await transactionsService.importCsv(file);
+      const result = await transactionsService.importCsv(file, password);
+      setPasswordPrompt(null);
       await refresh();
-      toast.success(
-        `Đã nhập ${result.imported} giao dịch${result.skipped ? `, bỏ qua ${result.skipped} dòng lỗi` : ""}.`,
-      );
-      if (result.errors.length > 0) toast.message(result.errors[0]);
+      const parts = [`Đã nhập ${result.imported} giao dịch`];
+      if (result.duplicates) parts.push(`bỏ qua ${result.duplicates} giao dịch đã nhập trước đó`);
+      if (result.skipped) parts.push(`bỏ qua ${result.skipped} dòng lỗi/thất bại`);
+      toast.success(`${parts.join(", ")}.`);
+      const used = Object.entries(result.columns ?? {})
+        .filter(([field]) => field in COLUMN_LABELS)
+        .map(([field, column]) => `${COLUMN_LABELS[field]} ← “${column}”`);
+      if (used.length) toast.message(`Cột đã dùng: ${used.join(" · ")}`);
+      if (result.errors.length > 0) toast.message(result.errors.slice(0, 3).join("\n"));
     } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : "Không nhập được tệp CSV.");
+      const code = cause instanceof ApiError ? cause.code : undefined;
+      if (code === "file_password_required" || code === "file_password_invalid") {
+        // Ask for the file password and retry; the password is kept only in this dialog.
+        setPasswordPrompt({ file, error: code === "file_password_invalid" ? (cause as Error).message : null });
+        setPassword("");
+      } else {
+        toast.error(cause instanceof Error ? cause.message : "Không nhập được tệp.");
+      }
     } finally {
       setImporting(false);
       if (importRef.current) importRef.current.value = "";
@@ -123,7 +173,7 @@ export default function TransactionsPage() {
             <input
               ref={importRef}
               type="file"
-              accept=".csv,text/csv"
+              accept={IMPORT_ACCEPT}
               className="hidden"
               onChange={(event) => void handleImport(event.target.files?.[0])}
             />
@@ -137,7 +187,7 @@ export default function TransactionsPage() {
               ) : (
                 <Upload className="h-4 w-4" />
               )}
-              Nhập CSV
+              Nhập CSV / Excel
             </Button>
             <Button
               onClick={() => {
@@ -290,6 +340,62 @@ export default function TransactionsPage() {
         loading={deleteLoading}
         onConfirm={() => void handleDeleted()}
       />
+
+      <Dialog
+        open={Boolean(passwordPrompt)}
+        onOpenChange={(open) => {
+          if (!open && !importing) {
+            setPasswordPrompt(null);
+            setPassword("");
+          }
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (passwordPrompt && password) void handleImport(passwordPrompt.file, password);
+            }}
+          >
+            <DialogHeader>
+              <DialogTitle>Tệp được bảo vệ bằng mật khẩu</DialogTitle>
+              <DialogDescription>
+                “{passwordPrompt?.file.name}” đã được mã hoá (thường gặp với sao kê ngân hàng và ví điện tử).
+                Nhập mật khẩu của tệp để FinPilot đọc dữ liệu. Mật khẩu chỉ dùng để mở tệp lần này, không được lưu.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="mt-4 space-y-2">
+              <Label htmlFor="import-password">Mật khẩu tệp</Label>
+              <Input
+                id="import-password"
+                type="password"
+                autoComplete="off"
+                autoFocus
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+              />
+              {passwordPrompt?.error && <p className="text-xs text-rose-600">{passwordPrompt.error}</p>}
+            </div>
+            <DialogFooter className="mt-5">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={importing}
+                onClick={() => {
+                  setPasswordPrompt(null);
+                  setPassword("");
+                }}
+              >
+                Huỷ
+              </Button>
+              <Button type="submit" disabled={importing || !password}>
+                {importing && <Loader2 className="h-4 w-4 animate-spin" />}
+                Mở và nhập
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

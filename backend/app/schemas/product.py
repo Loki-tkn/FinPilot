@@ -23,18 +23,3 @@ class ProductOut(CamelModel):
     description: str = Field(default="", max_length=2000)
     intent: PurchaseIntent = "want"
     lifespan_months: int = Field(default=36, ge=1, le=600)
-
-
-class ScanAttribute(CamelModel):
-    label: str
-    value: str
-
-
-class ScanResultOut(CamelModel):
-    product: ProductOut
-    confidence: float = Field(ge=0, le=1)
-    source: Literal["image", "manual"]
-    scanned_at: str
-    attributes: list[ScanAttribute]
-    scan_id: str | None = None
-    provider: str = "heuristic"

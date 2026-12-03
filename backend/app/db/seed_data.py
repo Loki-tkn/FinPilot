@@ -181,20 +181,6 @@ PRODUCTS = [
     },
 ]
 
-SCAN_KEYWORDS = {
-    "prod-iphone-16-pro": ["iphone", "16 pro", "apple"],
-    "prod-macbook-air-m3": ["macbook", "air", "laptop", "apple"],
-    "prod-sony-xm5": ["sony", "wh-1000", "tai nghe", "headphone"],
-    "prod-apple-watch-10": ["watch", "đồng hồ", "series 10"],
-    "prod-air-purifier": ["lọc không khí", "xiaomi", "purifier"],
-    "prod-airfryer": ["nồi chiên", "philips", "airfryer"],
-    "prod-bike": ["xe đạp", "trek", "bike"],
-    "prod-ielts-course": ["ielts", "khóa học", "course"],
-    "prod-bag": ["túi", "bag", "charles"],
-    "prod-camera": ["máy ảnh", "fujifilm", "camera"],
-    "prod-desk": ["bàn", "desk", "ergogear"],
-}
-
 DEMO_GOALS = [
     {
         "name": "Quỹ khẩn cấp",

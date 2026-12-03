@@ -1,0 +1,11 @@
+# Primary receipt OCR engine: PaddleOCR (local, free). Install on top of requirements.txt:
+#   pip install -r requirements.txt -r requirements-ocr.txt
+# Needs Python 3.9–3.13 (paddlepaddle publishes no wheels for 3.14 yet).
+# Model weights (PP-OCRv6 small det/rec, text-line orientation, ~50 MB) are downloaded
+# automatically on first use into ~/.paddlex/official_models (or PADDLE_OCR_MODEL_DIR).
+-r requirements.txt
+# 3.3.x crashes in the oneDNN CPU kernels on Windows ("ConvertPirAttribute2RuntimeAttribute
+# not support"); 3.2.2 is the newest release that runs PP-OCRv6 with oneDNN enabled.
+paddlepaddle==3.2.2
+# PP-OCRv6 models need PaddleOCR ≥ 3.7. Tested with 3.8.0.
+paddleocr>=3.8,<3.9

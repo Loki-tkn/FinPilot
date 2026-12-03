@@ -8,7 +8,7 @@ import {
   BookOpen,
   LayoutDashboard,
   LogOut,
-  ScanLine,
+  ReceiptText,
   Settings,
   ShoppingCart,
   Sparkles,
@@ -30,7 +30,7 @@ const NAV_ITEMS = [
 ];
 
 const TOOL_ITEMS = [
-  { href: "/dashboard/scanner", label: "Scan sản phẩm", icon: ScanLine },
+  { href: "/dashboard/scanner", label: "Scan hóa đơn", icon: ReceiptText },
   { href: "/dashboard/purchase", label: "Purchase Coach", icon: ShoppingCart },
   { href: "/dashboard/coach", label: "AI Coach", icon: Sparkles, badge: "AI" },
   { href: "/dashboard/methodology", label: "Phương pháp", icon: BookOpen },

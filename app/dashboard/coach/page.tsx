@@ -261,7 +261,10 @@ export default function CoachPage() {
                         : "rounded-bl-md border border-border/70 bg-white text-navy-800",
                     )}
                   >
-                    {message.content}
+                    {message.content.trim() ||
+                      (message.role === "assistant"
+                        ? "Mình chưa thể tạo câu trả lời có số liệu đã kiểm chứng cho câu hỏi này. Bạn hãy thử hỏi cụ thể hơn hoặc cập nhật thu nhập và giao dịch gần đây."
+                        : message.content)}
                   </div>
                   {message.role === "assistant" && (
                     <EvidencePanel

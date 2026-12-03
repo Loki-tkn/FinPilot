@@ -1,14 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowRight,
   CheckCircle2,
   CircleAlert,
   Info,
   Loader2,
-  ScanLine,
   ShoppingCart,
   SlidersHorizontal,
   Sparkles,
@@ -17,7 +16,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
-import type { Product, PurchaseAssessment, WhatIfResult } from "@/types";
+import type { PurchaseAssessment, WhatIfResult } from "@/types";
 import { useFinance } from "@/components/providers/finance-provider";
 import { PageHeader } from "@/components/shared/page-header";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
@@ -38,7 +37,6 @@ import { ProjectionChart } from "@/components/purchase/projection-chart";
 import { purchaseService } from "@/services/purchase.service";
 import { insightsService } from "@/services/insights.service";
 import { decisionStyle } from "@/lib/purchase-engine";
-import { readLastScan } from "@/lib/scanned-product";
 import { goalProgress } from "@/lib/finance";
 import { formatCurrency, formatPercent } from "@/lib/format";
 import { GOAL_COLOR_STYLES } from "@/lib/goal-options";
@@ -52,7 +50,6 @@ const REASON_ICONS = {
 export default function PurchasePage() {
   const { snapshot, refresh } = useFinance();
   const catalog = purchaseService.getCatalog();
-  const [scannedProduct, setScannedProduct] = useState<Product | null>(null);
   const [productId, setProductId] = useState(catalog[0]?.id ?? "");
   const [price, setPrice] = useState(String(catalog[0]?.price ?? 0));
   const [recording, setRecording] = useState(false);
@@ -68,20 +65,7 @@ export default function PurchasePage() {
   const [whatIfGoalDelta, setWhatIfGoalDelta] = useState(0);
   const [whatIfResult, setWhatIfResult] = useState<WhatIfResult | null>(null);
 
-  useEffect(() => {
-    const scan = readLastScan();
-    if (scan) {
-      setScannedProduct(scan.product);
-      setProductId(scan.product.id);
-      setPrice(String(scan.product.price));
-    }
-  }, []);
-
-  const products = useMemo(() => {
-    if (!scannedProduct) return catalog;
-    if (catalog.some((item) => item.id === scannedProduct.id)) return catalog;
-    return [scannedProduct, ...catalog];
-  }, [catalog, scannedProduct]);
+  const products = catalog;
 
   const product = products.find((item) => item.id === productId) ?? products[0];
   const numericPrice = product ? Number(price.replace(/[^\d]/g, "")) || product.price : 0;
@@ -241,14 +225,6 @@ export default function PurchasePage() {
         eyebrow="AI Purchase Coach"
         title="Có nên mua món này?"
         description="FinPilot đánh giá khả năng chi trả, tác động tới mục tiêu và mô phỏng số dư 6 tháng tới trước khi bạn quyết định."
-        actions={
-          <Button variant="outline" asChild>
-            <Link href="/dashboard/scanner">
-              <ScanLine className="h-4 w-4" />
-              Scan sản phẩm
-            </Link>
-          </Button>
-        }
       />
 
       <div className="grid gap-5 xl:grid-cols-[360px_1fr]">
@@ -256,7 +232,7 @@ export default function PurchasePage() {
           <Card>
             <CardHeader>
               <CardTitle>Sản phẩm cần đánh giá</CardTitle>
-              <CardDescription>Chọn từ danh mục hoặc từ lần quét gần nhất.</CardDescription>
+              <CardDescription>Chọn từ danh mục và nhập giá bạn định mua.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="space-y-2">
@@ -306,12 +282,6 @@ export default function PurchasePage() {
                   </Badge>
                 </div>
               </div>
-
-              {scannedProduct && scannedProduct.id === product.id && (
-                <p className="rounded-lg bg-brand-50 px-3 py-2 text-[11px] text-brand-700">
-                  Đang dùng sản phẩm từ lần quét gần nhất.
-                </p>
-              )}
             </CardContent>
           </Card>
 

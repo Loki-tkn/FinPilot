@@ -12,6 +12,10 @@ os.environ["DATABASE_URL"] = "sqlite+pysqlite://"
 os.environ["SEED_ON_STARTUP"] = "false"
 os.environ["JWT_SECRET"] = "test-secret-key-for-pytest-only-do-not-use-in-production"
 os.environ["GEMINI_API_KEY"] = ""
+# Existing OCR tests characterise the Tesseract engine; PaddleOCR tests select it explicitly
+# (tests/test_paddle_ocr.py). No background model loading during tests.
+os.environ["OCR_ENGINE"] = "tesseract"
+os.environ["PADDLE_OCR_PRELOAD"] = "false"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

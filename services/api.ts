@@ -44,11 +44,14 @@ export function mockDelay<T>(value: T, ms = 280): Promise<T> {
 
 export class ApiError extends Error {
   status: number;
+  /** Machine-readable error code from the backend (e.g. "file_password_required"). */
+  code?: string;
 
-  constructor(message: string, status = 500) {
+  constructor(message: string, status = 500, code?: string) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -56,25 +59,34 @@ export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T
   const token = getAccessToken();
   const isFormData = typeof FormData !== "undefined" && init?.body instanceof FormData;
 
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    ...init,
-    headers: {
-      ...(isFormData ? {} : { "Content-Type": "application/json" }),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(init?.headers ?? {}),
-    },
-    cache: "no-store",
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      ...init,
+      headers: {
+        ...(isFormData ? {} : { "Content-Type": "application/json" }),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(init?.headers ?? {}),
+      },
+      cache: "no-store",
+    });
+  } catch {
+    // Network failure, CORS rejection or a 5xx without CORS headers all surface as a bare
+    // "Failed to fetch"; give the user something actionable instead.
+    throw new ApiError("Không kết nối được máy chủ FinPilot. Hãy kiểm tra backend đang chạy rồi thử lại.", 0);
+  }
 
   if (!response.ok) {
     let message = "Không thể kết nối tới máy chủ.";
+    let code: string | undefined;
     try {
-      const body = (await response.json()) as { detail?: string; message?: string };
+      const body = (await response.json()) as { detail?: string; message?: string; code?: string };
       message = body.detail ?? body.message ?? message;
+      code = body.code;
     } catch {
       // Keep the default message when the body is not JSON.
     }
-    throw new ApiError(message, response.status);
+    throw new ApiError(message, response.status, code);
   }
 
   if (response.status === 204) return undefined as T;

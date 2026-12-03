@@ -152,17 +152,129 @@ export interface Product {
   lifespanMonths: number;
 }
 
-export interface ScanAttribute {
-  label: string;
-  value: string;
+/** A value read from a receipt by OCR. `value` is null when it could not be read. */
+export interface ReceiptField<T> {
+  value: T | null;
+  /** 0..1 */
+  confidence: number;
+  needsReview: boolean;
+  /** The OCR text the value was read from. */
+  source?: string | null;
 }
 
-export interface ScanResult {
-  product: Product;
+export interface ReceiptItem {
+  name: string;
+  quantity: number | null;
+  unitPrice: number | null;
+  amount: number | null;
+  /** Line discount printed next to the item (positive number). */
+  discount?: number | null;
   confidence: number;
-  source: "image" | "manual";
+}
+
+export type ReceiptSummaryKind = "subtotal" | "discount" | "tax" | "service" | "paid" | "change";
+
+export interface ReceiptCheck {
+  name: string;
+  status: "ok" | "mismatch" | "info";
+  message: string;
+}
+
+export interface OcrVariantInfo {
+  name: string;
+  psm: number;
+  words: number;
+  confidence: number;
+  chosen: boolean;
+}
+
+/** One text box exactly as the OCR engine recognised it. */
+export interface OcrBox {
+  /** Position in reading order. */
+  index: number;
+  /** Index of the line (visual row) it belongs to. */
+  row: number;
+  text: string;
+  confidence: number;
+  /** [left, top, right, bottom] in OCR page pixels. */
+  bbox: number[];
+  /** Four corners [x, y] in OCR page pixels. */
+  polygon: number[][];
+}
+
+/** A visual row of the receipt: boxes side by side, left to right. */
+export interface OcrRawLine {
+  index: number;
+  text: string;
+  confidence: number;
+  bbox: number[] | null;
+  boxIndexes: number[];
+}
+
+/** Complete OCR output in reading order (nothing filtered or corrected). */
+export interface RawOcr {
+  engine: string;
+  models: string[];
+  languages: string;
+  text: string;
+  lines: OcrRawLine[];
+  boxes: OcrBox[];
+  meanConfidence: number;
+  wordCount: number;
+  pageWidth: number | null;
+  pageHeight: number | null;
+  rotation: number;
+  seconds: number | null;
+}
+
+/** Fields parsed from rawOcr; null when not identifiable (never guessed). */
+export interface ExtractedReceiptData {
+  merchant: ReceiptField<string>;
+  date: ReceiptField<string>;
+  total: ReceiptField<number>;
+  currency: ReceiptField<string>;
+  subtotal: ReceiptField<number> | null;
+  tax: ReceiptField<number> | null;
+  discount: ReceiptField<number> | null;
+  items: ReceiptItem[];
+}
+
+export type ReceiptFieldName = "merchant" | "date" | "total" | "currency" | "category";
+
+export interface ReceiptScanResult {
+  scanId: string;
+  engine: string;
+  languages: string;
+  ocrConfidence: number;
+  merchant: ReceiptField<string>;
+  /** ISO date YYYY-MM-DD */
+  date: ReceiptField<string>;
+  /** Total in the receipt currency (may have decimals for USD/EUR). */
+  total: ReceiptField<number>;
+  currency: ReceiptField<string>;
+  category: ReceiptField<TransactionCategory>;
+  /** Total in VND when the receipt is in VND; null otherwise (no conversion is invented). */
+  amountVnd: number | null;
+  items: ReceiptItem[];
+  /** Subtotal, discount, tax, service charge, amount paid and change as printed (never computed). */
+  summary?: Partial<Record<ReceiptSummaryKind, ReceiptField<number>>>;
+  taxIncluded?: boolean;
+  /** Consistency checks, e.g. "paid − change = total". */
+  checks?: ReceiptCheck[];
+  /** Money values printed on the receipt, largest first. Suggestions only, never auto-applied. */
+  amountCandidates: ReceiptField<number>[];
+  reviewFields: ReceiptFieldName[];
+  warnings: string[];
+  rawText: string;
+  /** Image corrections applied before OCR (crop, perspective, rotation, scaling). */
+  preprocessing?: string[];
+  /** Every OCR pass that was compared. */
+  ocrVariants?: OcrVariantInfo[];
+  /** Complete OCR output: every line and box with bounding box and confidence. */
+  rawOcr?: RawOcr | null;
+  /** Parsed fields (same values as the top-level fields used by the review form). */
+  extractedData?: ExtractedReceiptData | null;
   scannedAt: string;
-  attributes: ScanAttribute[];
 }
 
 export type PurchaseDecision = "BUY" | "WAIT" | "AVOID" | "INSUFFICIENT_DATA";

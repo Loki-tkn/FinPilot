@@ -6,7 +6,7 @@ import {
   ArrowRight,
   ArrowUpRight,
   PiggyBank,
-  ScanLine,
+  ReceiptText,
   Sparkles,
   Target,
   TrendingDown,
@@ -61,8 +61,8 @@ export default function DashboardPage() {
           <>
             <Button variant="outline" asChild>
               <Link href="/dashboard/scanner">
-                <ScanLine className="h-4 w-4" />
-                Scan sản phẩm
+                <ReceiptText className="h-4 w-4" />
+                Scan hóa đơn
               </Link>
             </Button>
             <Button asChild>
@@ -209,11 +209,11 @@ export default function DashboardPage() {
         <Card className="border-brand-100 bg-gradient-to-b from-brand-50/70 to-white">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <ScanLine className="h-4 w-4 text-brand-600" />
+              <Sparkles className="h-4 w-4 text-brand-600" />
               Trước khi mua, hãy hỏi FinPilot
             </CardTitle>
             <CardDescription>
-              Quét sản phẩm để biết nên mua ngay, chờ thêm hay bỏ qua.
+              Kiểm tra một món đồ để biết nên mua ngay, chờ thêm hay bỏ qua.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">

@@ -81,6 +81,26 @@ class Settings:
     ai_rate_limit_per_hour: int
     coach_max_message_chars: int
     max_upload_bytes: int
+    # Local OCR (Tesseract). Empty values mean "auto-detect".
+    tesseract_cmd: str = ""
+    tessdata_dir: str = ""
+    ocr_languages: str = "vie+eng"
+    ocr_timeout_seconds: int = 40
+    # Receipt OCR engine: "paddle" (PaddleOCR, primary) or "tesseract" (fallback/legacy).
+    ocr_engine: str = "paddle"
+    # Use Tesseract when PaddleOCR is not installed (e.g. Python 3.14 without paddlepaddle).
+    ocr_fallback_tesseract: bool = True
+    # Official PaddleOCR models, downloaded automatically on first use. PP-OCRv6 recognises
+    # 50 languages in one model, including Vietnamese and English.
+    paddle_det_model: str = "PP-OCRv6_small_det"
+    paddle_rec_model: str = "PP-OCRv6_small_rec"
+    paddle_device: str = "cpu"
+    paddle_enable_mkldnn: bool = True
+    paddle_cpu_threads: int = 0  # 0 = library default
+    # Where model weights are cached (PADDLE_PDX_CACHE_HOME). Empty = ~/.paddlex.
+    paddle_model_dir: str = ""
+    # Load the models in the background at startup so the first scan is not slow.
+    paddle_preload: bool = True
 
     @property
     def is_production(self) -> bool:
@@ -119,6 +139,19 @@ def get_settings() -> Settings:
         ai_rate_limit_per_hour=_int("AI_RATE_LIMIT_PER_HOUR", 40),
         coach_max_message_chars=_int("COACH_MAX_MESSAGE_CHARS", 2000),
         max_upload_bytes=_int("MAX_UPLOAD_BYTES", 8 * 1024 * 1024),
+        tesseract_cmd=_str("TESSERACT_CMD", "").strip(),
+        tessdata_dir=_str("TESSDATA_DIR", "").strip(),
+        ocr_languages=_str("OCR_LANGUAGES", "vie+eng").strip() or "vie+eng",
+        ocr_timeout_seconds=_int("OCR_TIMEOUT_SECONDS", 40),
+        ocr_engine=(_str("OCR_ENGINE", "paddle").strip().lower() or "paddle"),
+        ocr_fallback_tesseract=_bool("OCR_FALLBACK_TESSERACT", True),
+        paddle_det_model=_str("PADDLE_OCR_DET_MODEL", "PP-OCRv6_small_det").strip() or "PP-OCRv6_small_det",
+        paddle_rec_model=_str("PADDLE_OCR_REC_MODEL", "PP-OCRv6_small_rec").strip() or "PP-OCRv6_small_rec",
+        paddle_device=_str("PADDLE_OCR_DEVICE", "cpu").strip() or "cpu",
+        paddle_enable_mkldnn=_bool("PADDLE_OCR_ENABLE_MKLDNN", True),
+        paddle_cpu_threads=_int("PADDLE_OCR_CPU_THREADS", 0),
+        paddle_model_dir=_str("PADDLE_OCR_MODEL_DIR", "").strip(),
+        paddle_preload=_bool("PADDLE_OCR_PRELOAD", True),
     )
 
 

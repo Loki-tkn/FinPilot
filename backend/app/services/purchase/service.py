@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import datetime as dt
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -159,7 +161,9 @@ def record_purchase(
         amount=price,
         type="expense",
         category_id=PRODUCT_CATEGORY_TO_TRANSACTION.get(product.category, "other"),
-        date=utcnow().date(),
+        # Local calendar date (same as the rest of the finance code). The UTC date is a day
+        # behind in Vietnam between 00:00 and 07:00.
+        date=dt.date.today(),
         note="Ghi nhận từ Purchase Coach",
         merchant=product.brand,
     )

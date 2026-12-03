@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, File, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import get_current_user, require_confirmation
 from app.core.config import settings
@@ -57,15 +58,17 @@ def create_transaction(
 @router.post("/import", response_model=CsvImportResult)
 async def import_csv(
     file: UploadFile = File(...),
+    # Only for password-protected Excel statements. Used in memory to decrypt; never stored or logged.
+    password: str | None = Form(default=None, max_length=256),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> CsvImportResult:
     raw = await file.read()
     if not raw:
-        raise AppError("Tệp CSV rỗng.", 422, "validation_error")
+        raise AppError("Tệp nhập rỗng.", 422, "validation_error")
     if len(raw) > settings.max_upload_bytes:
-        raise AppError("Tệp CSV quá lớn.", 413)
-    return service.import_csv(db, user, raw)
+        raise AppError("Tệp nhập tối đa 8MB.", 413)
+    return await run_in_threadpool(service.import_csv, db, user, raw, password or None)
 
 
 @router.put("/{transaction_id}", response_model=FinanceSnapshot)

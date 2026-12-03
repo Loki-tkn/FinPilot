@@ -1,97 +1,40 @@
-import type { Product, ScanResult } from "@/types";
-import { PRODUCT_CATALOG, SCAN_KEYWORDS } from "@/mocks/products";
-import { apiUpload, mockDelay, USE_MOCK_API } from "./api";
+import type { ReceiptScanResult } from "@/types";
+import { apiRequest, apiUpload, USE_MOCK_API } from "./api";
 
-export interface ScanInput {
-  file?: File | null;
-  name?: string;
-  price?: number;
+export interface OcrStatus {
+  available: boolean;
+  /** "paddleocr" (primary) or "tesseract" (fallback). */
+  engine?: string | null;
+  version?: string | null;
+  languages: string[];
+  models?: string[];
+  modelsLoaded?: boolean | null;
+  cacheDir?: string | null;
+  reason?: string | null;
 }
 
-function findByKeywords(text: string): Product | null {
-  const normalized = text.toLowerCase();
-  for (const [productId, keywords] of Object.entries(SCAN_KEYWORDS)) {
-    if (keywords.some((keyword) => normalized.includes(keyword))) {
-      const product = PRODUCT_CATALOG.find((item) => item.id === productId);
-      if (product) return product;
-    }
-  }
-  return null;
-}
-
-function buildCustomProduct(name: string, price?: number): Product {
-  return {
-    id: `custom-${Date.now().toString(36)}`,
-    name: name.trim(),
-    brand: "Chưa xác định",
-    category: "other",
-    categoryLabel: "Sản phẩm khác",
-    price: price && price > 0 ? price : 4_500_000,
-    emoji: "📦",
-    description: "Sản phẩm do bạn nhập thủ công, chưa có trong danh mục mẫu.",
-    intent: "want",
-    lifespanMonths: 36,
-  };
-}
+export const MOCK_MODE_OCR_MESSAGE =
+  "Chế độ demo (không có backend) không thể đọc hóa đơn bằng OCR. Hãy kết nối backend (NEXT_PUBLIC_API_BASE_URL) hoặc nhập giao dịch thủ công bên dưới.";
 
 /**
- * Mock mode simulates recognition locally. API mode uploads the image to the
- * FastAPI vision endpoint, where Gemini (or the server-side heuristic) extracts
- * the product. The purchase decision is always made separately.
+ * Smart Receipt Scanner. The image is uploaded to the FinPilot backend, where PaddleOCR
+ * runs locally (Tesseract only as a fallback; no external AI service). The response holds
+ * the complete OCR output (rawOcr) and the parsed fields (extractedData). Nothing is saved
+ * by scanning: the user reviews the fields and saves through the regular transactions API.
  */
 export const scannerService = {
-  async scan({ file, name, price }: ScanInput): Promise<ScanResult> {
-    if (!USE_MOCK_API) {
-      const form = new FormData();
-      if (file) form.append("file", file);
-      if (name) form.append("name", name);
-      if (price && price > 0) form.append("price", String(price));
-      return apiUpload<ScanResult>("/scanner/scan", form);
+  async scanReceipt(file: File): Promise<ReceiptScanResult> {
+    if (USE_MOCK_API) {
+      // There is no OCR engine in the browser demo; never fabricate a result.
+      throw new Error(MOCK_MODE_OCR_MESSAGE);
     }
-
-    const text = `${name ?? ""} ${file?.name ?? ""}`.trim();
-    const matched = findByKeywords(text);
-
-    let product: Product;
-    let confidence: number;
-
-    if (matched) {
-      product = price && price > 0 ? { ...matched, price } : matched;
-      confidence = name ? 0.97 : 0.89 + ((file?.size ?? 0) % 8) / 100;
-    } else if (name?.trim()) {
-      product = buildCustomProduct(name, price);
-      confidence = 0.86;
-    } else {
-      const index = (file?.size ?? 0) % PRODUCT_CATALOG.length;
-      product = PRODUCT_CATALOG[index];
-      confidence = 0.82 + ((file?.size ?? 0) % 10) / 100;
-    }
-
-    const attributes = [
-      { label: "Thương hiệu", value: product.brand },
-      { label: "Danh mục", value: product.categoryLabel },
-      { label: "Giá tham khảo", value: new Intl.NumberFormat("vi-VN").format(product.price) + " ₫" },
-      { label: "Vòng đời ước tính", value: `${product.lifespanMonths} tháng` },
-      { label: "Tình trạng", value: "Mới 100% – có bảo hành" },
-      {
-        label: "Nguồn nhận diện",
-        value: name ? "Nhập thủ công" : "Hình ảnh sản phẩm",
-      },
-    ];
-
-    return mockDelay<ScanResult>(
-      {
-        product,
-        confidence: Math.min(0.99, Number(confidence.toFixed(2))),
-        source: name ? "manual" : "image",
-        scannedAt: new Date().toISOString(),
-        attributes,
-      },
-      1_900,
-    );
+    const form = new FormData();
+    form.append("file", file);
+    return apiUpload<ReceiptScanResult>("/scanner/receipt", form);
   },
 
-  getCatalog(): Product[] {
-    return PRODUCT_CATALOG;
+  async ocrStatus(): Promise<OcrStatus> {
+    if (USE_MOCK_API) return { available: false, languages: [], reason: "mock_mode" };
+    return apiRequest<OcrStatus>("/scanner/ocr-status");
   },
 };

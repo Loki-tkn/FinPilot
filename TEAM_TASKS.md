@@ -38,21 +38,23 @@ ship independently. Every stream owns its files, its tests and its slice of the 
 ## Stream B – Goals, scanner & purchase coach (full-stack)
 
 **Owner files:** `backend/app/services/goals/`, `backend/app/services/purchase/`,
-`backend/app/services/vision/`, `backend/app/api/routes/goals.py`, `scanner.py`,
+`backend/app/services/receipt/`, `backend/app/api/routes/goals.py`, `scanner.py`,
 `purchase.py`, `app/dashboard/goals/`, `purchase/`, `scanner/`,
 `components/goals/`, `components/purchase/`, `lib/purchase-engine.ts`,
 `services/goals.service.ts`, `scanner.service.ts`, `purchase.service.ts`.
 
 **Done**
 - Goals CRUD, contribution validation (balance + remaining), projections, audit trail.
-- Scanner upload → Gemini vision (or heuristic fallback) → product extraction persisted.
+- Smart Receipt Scanner: local Tesseract OCR → merchant/date/total/currency/items/category with
+  confidence + review flags → editable review form → saved via `POST /transactions`.
 - Deterministic BUY/WAIT/AVOID/INSUFFICIENT_DATA engine with affordability, safety buffer,
   goal delays, 6-month projection; assessment persistence and confirmed purchase recording.
 - Frontend: async assessment, confirmation dialog, CSV import button.
 
 **Next**
 - Compare multiple offers/prices for the same product.
-- Store compressed thumbnails (object storage) for scan history UI.
+- Store compressed receipt thumbnails (object storage) for a scan history UI.
+- PDF receipts and perspective correction for skewed phone photos.
 - Category budgets that feed the purchase score.
 - Extract the shared scoring rules into a documented spec for product/design review.
 

@@ -31,6 +31,12 @@ async def lifespan(_: FastAPI):
                 "Could not seed database (%s). Run 'alembic upgrade head' and check DATABASE_URL.",
                 exc,
             )
+    if settings.ocr_engine == "paddle" and settings.paddle_preload:
+        # Background thread: the API is reachable immediately; the first scan waits only if
+        # the models are still loading (or downloading on the very first run).
+        from app.services.receipt import paddle_ocr
+
+        paddle_ocr.preload_in_background()
     yield
 
 
@@ -44,6 +50,9 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=list(settings.cors_origins),
+    # In development, Next.js moves to 3001, 3002… when 3000 is busy; accept any local port
+    # so the browser is not blocked by CORS. Production uses only CORS_ORIGINS.
+    allow_origin_regex=None if settings.is_production else r"^http://(localhost|127\.0\.0\.1):\d+$",
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],

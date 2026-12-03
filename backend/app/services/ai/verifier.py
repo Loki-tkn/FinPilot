@@ -96,11 +96,13 @@ def find_orphan_numbers(
     scrubbed = _SLOT_RE.sub(" __SLOT__ ", draft_answer)
     # Remove line-leading list ordinals ("1. ", "2) ")
     scrubbed = _LINE_ORDINAL_RE.sub(" ", scrubbed)
-    for pattern in _ALLOWLIST_PATTERNS:
-        scrubbed = pattern.sub(" ", scrubbed)
-    for token in allowed_texts or []:
+    # Strip caller-approved texts (e.g. full product names) first, longest first, so the
+    # generic allowlist patterns cannot split a name such as 'MacBook Air 13" M3 256GB'.
+    for token in sorted(allowed_texts or [], key=len, reverse=True):
         if token and len(token) >= 2:
             scrubbed = scrubbed.replace(token, " ")
+    for pattern in _ALLOWLIST_PATTERNS:
+        scrubbed = pattern.sub(" ", scrubbed)
 
     matches = _NUMBER_RE.findall(scrubbed)
     return [m for m in matches if m]

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import logging
 import re
 import time
 from typing import Any
@@ -21,6 +22,35 @@ from app.services.ai.evidence import make_evidence
 from app.services.ai.purchase_intent import detect_purchase_intent
 from app.services.ai.tools import execute_tool_with_evidence
 from app.services.ai.verifier import verify_and_render
+
+logger = logging.getLogger("finpilot.coach")
+
+# Literal (non-financial) text such as the user's name or a product name is injected with
+# {{key}} markers *after* verification, so digits inside names ("Trần Văn 2005",
+# "Dell XPS 13") are never mistaken for unsupported financial figures.
+_LITERAL_RE = re.compile(r"\{\{([a-z_]+)\}\}")
+
+EXAMPLE_PURCHASE_QUESTION = "Tôi có nên mua iPhone 16 Pro Max giá 34 triệu?"
+
+# Used only if a template still fails verification. Every number is an evidence slot, so it
+# cannot fabricate figures; slots without evidence are dropped by the verifier.
+SAFE_TEMPLATE = (
+    "Mình chưa thể đưa ra câu trả lời chi tiết có số liệu đã kiểm chứng cho câu hỏi này.\n\n"
+    "Số liệu tài chính hiện có của bạn:\n"
+    "• Số dư: [[balance]]\n"
+    "• Thu nhập tháng: [[monthly_income]]\n"
+    "• Chi tiêu tháng: [[monthly_expense]]\n"
+    "• Có thể chi tiêu an toàn: [[safe_to_spend]]\n\n"
+    "Bạn hãy hỏi cụ thể hơn (ví dụ kèm tên sản phẩm và giá), hoặc cập nhật thu nhập và giao dịch "
+    "để mình phân tích chính xác hơn."
+)
+
+# Final fallback when not even basic evidence exists. Contains no numbers at all.
+NO_EVIDENCE_REPLY = (
+    "Mình chưa có đủ dữ liệu tài chính đã kiểm chứng để trả lời câu hỏi này. "
+    "Hãy cập nhật thu nhập hằng tháng trong Cài đặt và thêm vài giao dịch gần đây, "
+    "sau đó hỏi lại để mình phân tích dựa trên số liệu thật của bạn."
+)
 
 STARTERS = [
     "Tháng này tôi chi tiêu thế nào?",
@@ -105,7 +135,8 @@ DEFAULT_SUGGESTIONS = [
 
 def _matches(message: str, keyword: str) -> bool:
     if re.fullmatch(r"[a-z0-9 ]+", keyword):
-        return re.search(rf"(^|[^a-z0-9]){re.escape(keyword)}([^a-z0-9]|$)", message) is not None
+        # Unicode-aware boundaries: "hi" must not match inside Vietnamese words like "hiện".
+        return re.search(rf"(?<!\w){re.escape(keyword)}(?!\w)", message) is not None
     return keyword in message
 
 
@@ -157,6 +188,50 @@ def _slot_map_by_claim(evidence_list: list[Evidence]) -> dict[str, Evidence]:
     return mapping
 
 
+def _literal_marker(index: int) -> str:
+    # Letters only, so the verifier's number regex can never match inside a marker.
+    letters = ""
+    index += 1
+    while index:
+        index, rem = divmod(index - 1, 26)
+        letters = chr(ord("a") + rem) + letters
+    return f"zzlit{letters}zz"
+
+
+def _verify_template(
+    template: str,
+    by_claim: dict[str, Evidence],
+    *,
+    caveats: list[str],
+    allowed_texts: list[str] | None,
+    literals: dict[str, str],
+):
+    markers: dict[str, str] = {}
+
+    def _swap(match: re.Match[str]) -> str:
+        key = match.group(1)
+        if key not in literals:
+            return ""
+        marker = markers.setdefault(key, _literal_marker(len(markers)))
+        return marker
+
+    masked = _LITERAL_RE.sub(_swap, template)
+    used_keys = re.findall(r"\[\[([A-Za-z0-9_\-]+)\]\]", masked)
+    used_slots = [k for k in dict.fromkeys(used_keys) if k in by_claim]
+    res = verify_and_render(
+        "",
+        by_claim,
+        allowed_texts=allowed_texts,
+        already_parsed={"answer": masked, "used_evidence": used_slots, "caveats": list(caveats)},
+    )
+    if res.ok:
+        text = res.rendered_text
+        for key, marker in markers.items():
+            text = text.replace(marker, literals[key])
+        res.rendered_text = text.strip()
+    return res
+
+
 def _render_from_template(
     template: str,
     evidence_list: list[Evidence],
@@ -164,26 +239,37 @@ def _render_from_template(
     caveats: list[str] | None = None,
     allowed_texts: list[str] | None = None,
     verification_reason: str | None = None,
+    literals: dict[str, str] | None = None,
 ) -> tuple[str, list[Evidence], list[str], VerificationSummary]:
+    """Render a slot template; guaranteed to return a non-empty Vietnamese reply."""
     by_claim = _slot_map_by_claim(evidence_list)
-    used_keys = re.findall(r"\[\[([A-Za-z0-9_\-]+)\]\]", template)
-    used_slots = [k for k in dict.fromkeys(used_keys) if k in by_claim]
-    res = verify_and_render(
-        "",
-        by_claim,
-        allowed_texts=allowed_texts,
-        already_parsed={
-            "answer": template,
-            "used_evidence": used_slots,
-            "caveats": list(caveats or []),
-        },
+    caveat_list = list(caveats or [])
+    lit = {k: str(v) for k, v in (literals or {}).items()}
+    res = _verify_template(
+        template, by_claim, caveats=caveat_list, allowed_texts=allowed_texts, literals=lit
     )
-    if verification_reason:
-        summary = VerificationSummary(
-            status="blocked",
-            orphan_numbers=0,
-            reason=verification_reason,
+    block_reason = verification_reason
+    if not res.ok or not res.rendered_text:
+        # A template should never fail; if it does, log it loudly and degrade to a safe,
+        # evidence-only answer instead of returning an empty message.
+        logger.warning(
+            "Coach template failed verification (%s, orphans=%s); using safe template.",
+            res.error_reason,
+            res.orphan_tokens,
         )
+        block_reason = verification_reason or res.error_reason or "template_blocked"
+        res = _verify_template(
+            SAFE_TEMPLATE, by_claim, caveats=caveat_list, allowed_texts=None, literals={}
+        )
+        if not res.ok or not res.used_evidence:
+            return (
+                NO_EVIDENCE_REPLY,
+                [],
+                caveat_list,
+                VerificationSummary(status="blocked", orphan_numbers=0, reason=block_reason),
+            )
+    if block_reason:
+        summary = VerificationSummary(status="blocked", orphan_numbers=0, reason=block_reason)
     else:
         summary = res.verification
     return res.rendered_text, res.used_evidence, res.caveats, summary
@@ -195,6 +281,7 @@ def build_reply_with_evidence(
     message: str,
     *,
     verification_reason: str | None = None,
+    previous_user_text: str | None = None,
 ) -> tuple[str, list[str], list[Evidence], list[str], VerificationSummary, list[dict[str, Any]]]:
     """Build a deterministic reply backed by backend tools and Evidence objects."""
     cache: dict[str, tuple[dict[str, Any], list[Evidence]]] = {}
@@ -212,13 +299,19 @@ def build_reply_with_evidence(
         caveats.extend(dq["todoList"][:2])
 
     intent_id, suggestions = classify_intent(message)
-    purchase_info = detect_purchase_intent(db, message)
+    purchase_info = detect_purchase_intent(db, message, previous_user_text=previous_user_text)
     if purchase_info["is_purchase"]:
         intent_id = "purchase"
+        suggestions = next(list(s) for key, _kw, s in INTENT_KEYWORDS if key == "purchase")
 
     today_iso = dt.date.today().isoformat()
     profile_src = [SourceRef(type="profile", id=user.id, label="Hồ sơ tài chính")]
     allowed_texts: list[str] = []
+    # Free text (names) is inserted after verification; see _LITERAL_RE.
+    literals: dict[str, str] = {
+        "user_name": user.name,
+        "example_question": EXAMPLE_PURCHASE_QUESTION,
+    }
 
     if intent_id == "purchase":
         price = purchase_info.get("price")
@@ -227,7 +320,9 @@ def build_reply_with_evidence(
             allowed_texts.append(product.name)
         if price and price > 0:
             sim_args = {
-                "product_name": product.name if product else "Sản phẩm đang cân nhắc",
+                "product_name": product.name
+                if product
+                else (purchase_info.get("product_phrase") or "Sản phẩm đang cân nhắc"),
                 "price": int(price),
                 "intent": product.intent if product else "want",
             }
@@ -236,14 +331,19 @@ def build_reply_with_evidence(
 
             decision = sim_res.get("decision", "INSUFFICIENT_DATA")
             pname = sim_res.get("productName", "Sản phẩm")
-            allowed_texts.append(pname)
+            literals["product_name"] = pname
+            price_note = (
+                " (giá tham khảo trong danh mục, nhắn kèm giá thực tế để tính chính xác hơn)"
+                if purchase_info.get("price_source") == "catalog"
+                else ""
+            )
             if decision == "INSUFFICIENT_DATA":
                 template = (
-                    "Chưa đủ dữ liệu để kết luận có nên mua {pname} ([[purchase_price]]) hay không.\n\n"
+                    "Chưa đủ dữ liệu để kết luận có nên mua {{product_name}} ([[purchase_price]]) hay không.\n\n"
                     "• Kết luận: [[purchase_decision]] (điểm an toàn: [[purchase_score]]).\n"
                     "• Vui lòng cập nhật thu nhập hoặc thêm giao dịch gần đây để tính quỹ an toàn chính xác.\n\n"
                     "Lưu ý: đây là gợi ý tham khảo, không phải lời khuyên đầu tư."
-                ).replace("{pname}", pname)
+                )
             else:
                 goal_line = ""
                 if any(ev.claim_key == "purchase_goal_delay_months" for ev in sim_ev):
@@ -252,7 +352,7 @@ def build_reply_with_evidence(
                 if decision != "BUY":
                     wait_line = "\n• Thời gian chờ gợi ý: [[purchase_wait_months]] (tiết kiệm [[purchase_monthly_savings]]/tháng)."
                 template = (
-                    f"Kết quả mô phỏng mua {pname} giá [[purchase_price]]: **[[purchase_decision]]** "
+                    f"Kết quả mô phỏng mua {{{{product_name}}}} giá [[purchase_price]]{price_note}: **[[purchase_decision]]** "
                     "(điểm an toàn: [[purchase_score]]).\n\n"
                     "• Số dư còn lại sau mua: [[purchase_remaining_after]] (quỹ an toàn yêu cầu: [[purchase_safety_buffer]]).\n"
                     "• Tỷ trọng giá trị món đồ so với thu nhập tháng: [[purchase_percent_of_income]]."
@@ -272,13 +372,13 @@ def build_reply_with_evidence(
                 "Để đánh giá chính xác bạn có nên mua món đồ này hay không, mình cần biết mức giá dự kiến (VND).\n\n"
                 "1. Khả năng chi trả – sau mua cần giữ quỹ an toàn [[safety_buffer_months]] (~[[safety_buffer]]). Hiện bạn còn [[safe_to_spend]] có thể chi an toàn.\n"
                 f"{goal_sentence}"
-                "3. Thời điểm – hãy nhắn kèm tên sản phẩm và giá (ví dụ: \"Tôi có nên mua iPhone 16 Pro Max giá 34 triệu?\") hoặc quét tại Purchase Coach.\n\n"
+                "3. Thời điểm – hãy nhắn kèm tên sản phẩm và giá (ví dụ: \"{{example_question}}\") hoặc quét tại Purchase Coach.\n\n"
                 "Lưu ý: đây là gợi ý tham khảo."
             )
 
     elif intent_id == "greeting":
         template = (
-            f"Chào {user.name} 👋 Mình là FinPilot Coach.\n\n"
+            "Chào {{user_name}} 👋 Mình là FinPilot Coach.\n\n"
             "Tóm tắt tháng này:\n"
             "• Số dư: [[balance]]\n"
             "• Thu nhập: [[monthly_income]]\n"
@@ -488,6 +588,7 @@ def build_reply_with_evidence(
         caveats=caveats,
         allowed_texts=allowed_texts,
         verification_reason=verification_reason,
+        literals=literals,
     )
     return rendered, suggestions, used_ev, final_caveats, verification, tool_logs
 
@@ -504,12 +605,14 @@ def welcome_with_evidence(
     tool_logs: list[dict[str, Any]] = []
     _, ov_ev = _run_tool_logged("get_finance_overview", {}, db, user, cache, tool_logs)
     template = (
-        f"Chào {user.name} 👋 Mình là FinPilot Coach. Mình đã đọc dữ liệu tài chính của bạn.\n\n"
+        "Chào {{user_name}} 👋 Mình là FinPilot Coach. Mình đã đọc dữ liệu tài chính của bạn.\n\n"
         "Tháng này bạn đã tiết kiệm [[monthly_net]] ([[savings_rate_percent]]), "
         "và còn khoảng [[safe_to_spend]] có thể chi tiêu an toàn.\n\n"
         "Bạn muốn mình phân tích điều gì trước?"
     )
-    rendered, used_ev, caveats, verification = _render_from_template(template, ov_ev)
+    rendered, used_ev, caveats, verification = _render_from_template(
+        template, ov_ev, literals={"user_name": user.name}
+    )
     return rendered, STARTERS[:3], used_ev, caveats, verification, tool_logs
 
 

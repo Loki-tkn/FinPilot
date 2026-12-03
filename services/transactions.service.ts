@@ -15,7 +15,11 @@ import { CATEGORIES } from "@/mocks/categories";
 export interface CsvImportSummary {
   imported: number;
   skipped: number;
+  /** Rows already imported before (same transaction ID). */
+  duplicates?: number;
   errors: string[];
+  /** File column used for each field, e.g. { amount: "Số Tiền", date: "Thời gian" }. */
+  columns?: Record<string, string>;
   snapshot: FinanceSnapshot;
 }
 
@@ -160,13 +164,20 @@ export const transactionsService = {
     );
   },
 
-  async importCsv(file: File): Promise<CsvImportSummary> {
+  /** Import CSV / Excel (.xlsx, .xlsm, .xls) / bank & e-wallet statements.
+   * `password` is only for password-protected Excel files; it is sent once and never stored. */
+  async importCsv(file: File, password?: string): Promise<CsvImportSummary> {
     if (!USE_MOCK_API) {
       const form = new FormData();
       form.append("file", file);
+      if (password) form.append("password", password);
       return apiUpload<CsvImportSummary>("/transactions/import", form);
     }
 
+    if (/\.xls[xm]?$/i.test(file.name)) {
+      // Excel parsing runs on the backend; the browser demo only reads CSV text.
+      throw new Error("Chế độ demo (không có backend) chỉ nhập được CSV. Kết nối backend để nhập tệp Excel.");
+    }
     const text = await file.text();
     return mockDelay(parseCsv(text), 400);
   },

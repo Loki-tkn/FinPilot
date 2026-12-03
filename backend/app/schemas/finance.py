@@ -77,7 +77,11 @@ class TransactionPage(CamelModel):
 class CsvImportResult(CamelModel):
     imported: int
     skipped: int
+    # Rows whose transaction ID was already imported (same statement uploaded again).
+    duplicates: int = 0
     errors: list[str]
+    # Which file column was used for each field, e.g. {"amount": "Số Tiền", "date": "Thời gian"}.
+    columns: dict[str, str] = {}
     snapshot: "FinanceSnapshot"
 
 

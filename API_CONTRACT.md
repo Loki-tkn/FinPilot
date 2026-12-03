@@ -110,16 +110,32 @@ Query parameters: `search` (title/merchant/note), `type` (`income|expense`), `ca
 | POST | `/transactions` | `TransactionInput` | `201` `FinanceSnapshot` |
 | PUT | `/transactions/{id}` | `TransactionInput` | `200` `FinanceSnapshot` |
 | DELETE | `/transactions/{id}?confirm=true` | – | `200` `FinanceSnapshot` |
-| POST | `/transactions/import` | multipart `file` (CSV) | `200` `CsvImportResult` |
+| POST | `/transactions/import` | multipart `file` (CSV, `.xlsx`, `.xlsm`, `.xls`, ≤ 8MB), optional `password` | `200` `CsvImportResult` |
 
 `TransactionInput`: `{title, amount>0, type, category, date, note?, merchant?}`.
 
-CSV columns: `title,amount,type,category,date,merchant,note`. `type` accepts
+Import (`app/services/finance/importer.py`). The format is detected from the content:
+CSV (UTF-8 / UTF-16 / Windows-1258; `,` `;` tab or `|`), `.xlsx`/`.xlsm` (openpyxl), legacy
+`.xls` (xlrd), and password-protected Excel files (`422 file_password_required` →
+resend with `password`; wrong password → `422 file_password_invalid`; the password is used in
+memory only). PDF → `415`. Max 10.000 rows; every sheet is searched for a header row
+(preamble rows above it are fine).
+
+Columns are matched by name, accent-insensitive, Vietnamese or English (e.g. `Số tiền`,
+`Thời gian`, `Nội dung`/`Diễn giải`/`Loại giao dịch`, `Ghi nợ`/`Ghi có`, `Tên định danh tài
+khoản nhận`, `Mã giao dịch`, `Trạng thái`), and unknown columns are inferred from content.
+Signed amounts (`-17,000`, `(17.000)`) are spending, positives are income in a signed file;
+debit/credit columns decide direction; failed/cancelled rows are skipped; transaction IDs are
+stored in the note (`Mã GD: …`) and rows already imported are counted as `duplicates`.
+Category comes from a category column (ids or Vietnamese labels) or is suggested from the
+text. Amounts must be whole VND.
+
+Simple template columns still work: `title,amount,type,category,date,merchant,note`. `type` accepts
 `income|expense|thu|chi`, dates accept `YYYY-MM-DD` or `DD/MM/YYYY`, unknown categories
 fall back to `other`. Invalid rows are skipped and reported per line (max 20 messages),
 imported rows update the balance atomically in one commit.
 
-`CsvImportResult`: `{imported, skipped, errors[], snapshot}`.
+`CsvImportResult`: `{imported, skipped, duplicates, errors[], columns{field: fileColumn}, snapshot}`.
 
 ### Profile
 
@@ -151,34 +167,89 @@ Contribution rules: `amount <= available balance` (else `400 insufficient_balanc
 `GoalProjection`: `{goalId, percent, remaining, monthsToComplete|null, monthsLeft,
 onTrack, neededPerMonth}`.
 
-## Products, scanner and purchase
+## Products, receipt scanner and purchase
 
 | Method | Path | Notes |
 | --- | --- | --- |
 | GET | `/products` | Seeded catalogue (11 products) |
 | GET | `/products/{id}` | Single product |
-| POST | `/scanner/scan` | multipart: `file?` (JPEG/PNG/WebP magic-bytes checked, ≤ 8MB, rate-limited), `name?`, `price?` |
+| POST | `/scanner/receipt` | multipart `file` (JPEG/PNG/WebP/BMP/TIFF, magic-bytes checked, ≤ 8MB, rate-limited). Local PaddleOCR (Tesseract fallback); does **not** create a transaction |
+| GET | `/scanner/ocr-status` | `{available, engine, version, languages, models, modelsLoaded, cacheDir, reason}` diagnostics |
+| GET | `/scanner/receipts/{scanId}` | Debug record of one of your scans: stored `rawOcr`, `extractedData`, engine/model info, preprocessing steps, summary, checks (`404` for other users' scans) |
 | POST | `/purchase/analyses` | `{productId?, product?, price}` |
 | GET | `/purchase/analyses?limit=20` | Latest analyses for the caller |
 | POST | `/purchase/purchases` | `{analysisId, confirm:true, title?}` |
 | POST | `/purchase/whatif` | Read-only what-if recalculation `{monthlyIncome?, monthlyExpenseDeltaPercent?, goalContributionDelta?, price?, productId?, productName?, intent?}` |
 
-Scanner response (`ScanResult` + server fields):
+Receipt scan response (`ReceiptScanResult`). Every field is
+`{value, confidence, needsReview, source}`; `value` is `null` when it could not be read –
+nothing is guessed:
 
 ```jsonc
 {
-  "product": { "id": "prod-iphone-16-pro", "name": "iPhone 16 Pro Max 256GB", "...": "..." },
-  "confidence": 0.97,
-  "source": "image",           // or "manual"
-  "scannedAt": "2026-11-27T08:10:00Z",
-  "attributes": [{ "label": "Thương hiệu", "value": "Apple" }],
-  "scanId": "…",
-  "provider": "gemini"          // or "heuristic" when no Gemini key is configured
+  "scanId": "…", "engine": "paddleocr", "languages": "vi+en", "ocrConfidence": 0.98,
+  "merchant": { "value": "NHÀ THUỐC LONG CHÂU", "confidence": 0.82, "needsReview": false, "source": "NHÀ THUỐC LONG CHÂU" },
+  "date":     { "value": "2025-04-07", "confidence": 0.96, "needsReview": false, "source": "Ngày 7 tháng 4 năm 2025" },
+  "total":    { "value": 1250000, "confidence": 0.89, "needsReview": false, "source": "Tổng thanh toán: 1.250.000 VNĐ" },
+  "currency": { "value": "VND", "confidence": 0.91, "needsReview": false },
+  "category": { "value": "health", "confidence": 0.82, "needsReview": false, "source": "từ khóa: nha thuoc" },
+  "amountVnd": 1250000,          // null when the receipt is not in VND (no exchange rate is invented)
+  "items": [{ "name": "Panadol Extra", "quantity": 2, "unitPrice": 25000, "amount": 50000, "confidence": 0.91 }],
+  "reviewFields": [],            // fields with value null or confidence < 0.8
+  "warnings": [],
+  "rawText": "…",                // = rawOcr.text
+  "rawOcr": {                    // complete OCR output in reading order; nothing filtered out
+    "engine": "paddleocr", "models": ["PP-OCRv6_small_det", "PP-OCRv6_small_rec"], "languages": "vi+en",
+    "text": "NHÀ THUỐC LONG CHÂU\n…",
+    "lines": [                   // visual rows, top to bottom; boxes side by side, left to right
+      { "index": 6, "text": "Tổng thanh toán: 1.250.000 VNĐ", "confidence": 0.99, "bbox": [55, 560, 610, 600], "boxIndexes": [9, 10] }
+    ],
+    "boxes": [                   // every recognised text box, also low-confidence ones
+      { "index": 9, "row": 6, "text": "Tổng thanh toán:", "confidence": 0.99,
+        "bbox": [55, 562, 300, 598], "polygon": [[55, 562], [300, 562], [300, 598], [55, 598]] }
+    ],
+    "meanConfidence": 0.98, "wordCount": 40,
+    "pageWidth": 990, "pageHeight": 616, "rotation": 0, "seconds": 1.7   // bbox coordinates refer to this page
+  },
+  "extractedData": {             // parsed from rawOcr by the rule-based parser; null = not identifiable
+    "merchant": { … }, "date": { … }, "total": { … }, "currency": { … },
+    "subtotal": null, "tax": null, "discount": null,
+    "items": [{ "name": "Panadol Extra", "quantity": 2, "unitPrice": 25000, "amount": 50000, "discount": null, "confidence": 0.91 }]
+  },
+  "scannedAt": "…"
 }
 ```
 
-Product extraction (vision) is separate from purchase evaluation: the scanner extracts
-name/brand/category/price and persists a `product_scans` row; it never returns BUY/WAIT/AVOID.
+`rawOcr.boxes[].bbox` is `[left, top, right, bottom]` in pixels of the page that was OCR'd
+(after rotation/scaling; size in `pageWidth`/`pageHeight`). With the Tesseract fallback,
+`boxes` is empty and `lines` have no `bbox`. Boxes below 0.5 confidence stay in `rawOcr` but
+are not used by the parser.
+
+Also returned: `summary` `{subtotal?, discount?, tax?, service?, paid?, change?}` (each a field
+object, read from the receipt, never computed), `taxIncluded`, `checks[] {name, status: ok|mismatch|info, message}`
+(subtotal − discount + tax = total, paid − change = total, item sum), `items[].discount`,
+`preprocessing[]` (crop / perspective / rotation / scaling applied) and `ocrVariants[]`
+`{name, psm, words, confidence, chosen}`.
+
+How it reads a photo with PaddleOCR (PP-OCRv6 small, local): low-light contrast stretch,
+narrow photos upscaled to 960 px and wide ones reduced to 1600 px, very long receipts OCR'd
+in overlapping tiles. Sideways (90°/270°) and upside-down pages are detected from the text
+boxes and the rotated reads are compared. Boxes are grouped into rows with skew compensation.
+The parser is independent of the engine. A total that does not add up is replaced only by
+another *printed* value that does, and is always flagged for review. With the Tesseract
+fallback, several preprocessings are OCR'd and fields are voted across passes (`ocrVariants`).
+
+Errors: `415 unsupported_media_type` (PDF, HEIC, non-image), `413` (> 8MB),
+`422 image_too_small | validation_error (corrupt file) | ocr_no_text | image_unreadable (blurry) | receipt_not_detected | ocr_failed`,
+`503 ocr_unavailable` (neither PaddleOCR nor Tesseract available), `504 ocr_timeout` (Tesseract).
+
+Scanning never creates a transaction. The user reviews and edits the fields, then saves with
+the regular `POST /transactions` (`type: "expense"`, `merchant`, `note`), so the Dashboard,
+the Transactions page and the AI Coach tools all read the same rows. Each scan writes an audit
+row to `product_scans` with `source = "receipt"`, `provider = "paddleocr"` (or `"tesseract"`)
+and `raw_extraction` = `{rawOcr, extractedData, engineInfo, fields, summary, items, checks, …}`,
+readable only by its owner through `GET /scanner/receipts/{scanId}`. The image itself is not
+stored.
 
 `POST /purchase/analyses` accepts either a catalogue `productId` **or** a full custom
 `product` object plus `price`; it persists the assessment and returns
@@ -272,7 +343,7 @@ same deterministic engine as the REST endpoint.
 | `goalsService.remove` | `DELETE /goals/{id}?confirm=true` |
 | `goalsService.contribute` | `POST /goals/{id}/contributions` |
 | `profileService.update` | `PATCH /profile` |
-| `scannerService.scan` | `POST /scanner/scan` |
+| `scannerService.scanReceipt` | `POST /scanner/receipt` (saved via `transactionsService.create`) |
 | `purchaseService.assess` | `POST /purchase/analyses` |
 | `purchaseService.record` | `POST /purchase/purchases` |
 | `coachService.startConversation` | `POST /coach/sessions` |

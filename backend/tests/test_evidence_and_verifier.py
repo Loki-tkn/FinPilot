@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import datetime as dt
-import hashlib
 import json
 from types import SimpleNamespace
 
@@ -29,7 +28,6 @@ from app.services.ai.verifier import (
     parse_writer_json,
     verify_and_render,
 )
-from app.services.vision.provider import ExtractedProduct
 
 
 def test_evidence_id_is_stable_and_formatting_is_vietnamese():
@@ -370,70 +368,32 @@ def test_section_1_5_security_hardening(client, auth, db_session, monkeypatch):
     with pytest.raises(RuntimeError):
         validate_production_settings(bad_prod)
 
-    # 2. Magic bytes check rejects spoofed content-type
+    # 2. Magic bytes check rejects spoofed content-type on the receipt scanner
     headers = auth["headers"]
     spoof = client.post(
-        "/api/scanner/scan",
+        "/api/scanner/receipt",
         headers=headers,
         files={"file": ("evil.jpg", b"not-a-real-image-payload", "image/jpeg")},
     )
-    assert spoof.status_code == 422
+    assert spoof.status_code == 415
 
-    # Real PNG magic bytes accepted
+    # Real PNG magic bytes pass the gate; a truncated PNG then fails decoding (422).
     png_bytes = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
-    ok_scan = client.post(
-        "/api/scanner/scan",
+    broken = client.post(
+        "/api/scanner/receipt",
         headers=headers,
-        files={"file": ("iphone.png", png_bytes, "image/png")},
-        data={"name": "iPhone 16 Pro Max"},
+        files={"file": ("receipt.png", png_bytes, "image/png")},
     )
-    assert ok_scan.status_code == 200
+    assert broken.status_code in (422, 503)  # 503 only when Tesseract is not installed
 
     # 3. Scanner rate limit enforced
     monkeypatch.setattr(scanner_routes, "settings", SimpleNamespace(ai_rate_limit_per_hour=1, max_upload_bytes=8_000_000))
-    # First request after limit=1 (bucket already has 1 from above) -> 429
     limited = client.post(
-        "/api/scanner/scan",
+        "/api/scanner/receipt",
         headers=headers,
-        data={"name": "iPhone 16"},
+        files={"file": ("receipt.png", png_bytes, "image/png")},
     )
     assert limited.status_code == 429
-
-    # 4. Deterministic custom product ID using sha1
-    expected_digest = hashlib.sha1(b"ban phim co custom").hexdigest()[:8]
-    from app.services.vision import service as vision_service
-
-    monkeypatch.setattr(
-        vision_service,
-        "_heuristic",
-        lambda _db: SimpleNamespace(
-            name="heuristic",
-            extract=lambda *_args, **_kw: ExtractedProduct(
-                name="Bàn phím cơ custom",
-                brand="Custom",
-                category="electronics",
-                category_label="Phụ kiện",
-                price=2_000_000,
-                emoji="⌨️",
-                description="Bàn phím cơ",
-                intent="want",
-                lifespan_months=36,
-                confidence=0.8,
-                raw={},
-            ),
-        ),
-    )
-    custom_scan = vision_service.scan(
-        db_session,
-        db_session.query(User).first(),
-        image=None,
-        filename=None,
-        content_type=None,
-        name="Bàn phím cơ custom",
-        price=2_000_000,
-    )
-    assert custom_scan.product.id.startswith("custom-")
-    assert len(custom_scan.product.id) == len("custom-") + 8
 
 
 def test_alembic_upgrade_head_creates_evidence_schema(tmp_path):

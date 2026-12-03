@@ -36,7 +36,7 @@ const PAGE_TITLES: Record<string, string> = {
   "/dashboard": "Tổng quan",
   "/dashboard/transactions": "Giao dịch",
   "/dashboard/goals": "Mục tiêu tiết kiệm",
-  "/dashboard/scanner": "Scan sản phẩm",
+  "/dashboard/scanner": "Scan hóa đơn",
   "/dashboard/purchase": "Purchase Coach",
   "/dashboard/coach": "AI Coach",
   "/dashboard/settings": "Cài đặt",

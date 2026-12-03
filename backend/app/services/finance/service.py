@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import csv
 import datetime as dt
-import io
 import math
 from typing import Any
 
@@ -36,6 +34,7 @@ from app.services.finance.calculations import (
     month_keys_back,
     sum_by_type,
 )
+from app.services.finance.importer import MAX_IMPORT_ROWS, import_transactions  # noqa: F401
 from app.services.finance.serializers import (
     category_map,
     goal_out,
@@ -262,96 +261,9 @@ def list_transactions(
     )
 
 
-def _parse_csv_date(raw: str) -> dt.date | None:
-    raw = (raw or "").strip()
-    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y"):
-        try:
-            return dt.datetime.strptime(raw, fmt).date()
-        except ValueError:
-            continue
-    return None
-
-
-def import_csv(db: Session, user: User, raw: bytes) -> CsvImportResult:
-    try:
-        text = raw.decode("utf-8-sig")
-    except UnicodeDecodeError as exc:
-        raise AppError("Tệp CSV phải được mã hoá UTF-8.", 422, "validation_error") from exc
-
-    if len(text) > 2_000_000:
-        raise AppError("Tệp CSV tối đa 2MB.", 413)
-
-    reader = csv.DictReader(io.StringIO(text))
-    if not reader.fieldnames:
-        raise AppError("Tệp CSV không có dòng tiêu đề.", 422, "validation_error")
-
-    normalized = {name.strip().lower(): name for name in reader.fieldnames if name}
-    if "title" not in normalized or "amount" not in normalized:
-        raise AppError(
-            "CSV cần cột title và amount (tuỳ chọn: type, category, date, note, merchant).",
-            422,
-            "validation_error",
-        )
-
-    imported = 0
-    skipped = 0
-    errors: list[str] = []
-    profile, _ = profile_out(db, user)
-
-    for line_number, row in enumerate(reader, start=2):
-        cooked = {key: (row.get(original) or "").strip() for key, original in normalized.items()}
-        raw_amount = cooked.get("amount", "")
-        if "-" in raw_amount:
-            skipped += 1
-            if len(errors) < 20:
-                errors.append(f"Dòng {line_number}: số tiền phải lớn hơn 0.")
-            continue
-        amount_digits = "".join(ch for ch in raw_amount if ch.isdigit())
-        txn_type = (cooked.get("type") or "expense").lower()
-        txn_type = {"thu": "income", "chi": "expense"}.get(txn_type, txn_type)
-        category = (cooked.get("category") or "other").lower()
-        parsed_date = _parse_csv_date(cooked.get("date") or "") or dt.date.today()
-
-        try:
-            payload = TransactionInput(
-                title=cooked.get("title") or "",
-                amount=int(amount_digits) if amount_digits else 0,
-                type=txn_type,
-                category=category if category in VALID_CATEGORY_IDS else "other",
-                date=parsed_date,
-                note=cooked.get("note") or None,
-                merchant=cooked.get("merchant") or None,
-            )
-        except Exception as exc:  # noqa: BLE001 - report the row, keep importing
-            skipped += 1
-            if len(errors) < 20:
-                errors.append(f"Dòng {line_number}: {exc}")
-            continue
-
-        db.add(
-            Transaction(
-                user_id=user.id,
-                title=payload.title,
-                amount=int(payload.amount),
-                type=payload.type,
-                category_id=payload.category,
-                date=payload.date,
-                note=payload.note,
-                merchant=payload.merchant,
-            )
-        )
-        profile.current_balance = int(profile.current_balance) + _signed(
-            payload.type, int(payload.amount)
-        )
-        imported += 1
-
-    db.commit()
-    return CsvImportResult(
-        imported=imported,
-        skipped=skipped,
-        errors=errors,
-        snapshot=snapshot_out(db, user),
-    )
+def import_csv(db: Session, user: User, raw: bytes, password: str | None = None) -> CsvImportResult:
+    """Import transactions from CSV, Excel (.xlsx/.xlsm/.xls) or a bank / e-wallet statement."""
+    return import_transactions(db, user, raw, password)
 
 
 def recent_month_keys(count: int = 6) -> list[str]:

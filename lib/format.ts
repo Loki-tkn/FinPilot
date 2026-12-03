@@ -77,8 +77,13 @@ export function formatTime(iso: string): string {
   return date.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
 }
 
+/** Today's date (YYYY-MM-DD) in the user's local timezone. `toISOString()` is UTC and would
+ * return yesterday in Vietnam between 00:00 and 07:00. */
 export function todayISO(): string {
-  return new Date().toISOString().slice(0, 10);
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}-${month}-${day}`;
 }
 
 export function monthsUntil(iso: string): number {

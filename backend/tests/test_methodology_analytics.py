@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import datetime as dt
 
@@ -149,4 +149,4 @@ def test_whatif_is_read_only_and_recalculates(client, demo_auth):
 
     # Deterministic scenarios ordering: bad <= base <= good for net
     sc = deterministic_scenarios(30_000_000, 15_000_000, 50_000_000)
-    assert sc[0]["monthlyNet"] < sc[1]["monthlyNet"] < sc[2]["monthlyNet"]
+    assert sc[0]["monthly_net"] < sc[1]["monthly_net"] < sc[2]["monthly_net"]
